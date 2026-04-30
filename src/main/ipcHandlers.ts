@@ -95,10 +95,10 @@ export function registerIpc(deps: Deps): void {
   ipcMain.handle(IPC.ffmpegExtractTracks, (_e, clipPath: string) => extractTracks(clipPath));
   ipcMain.handle(IPC.ffmpegExport, async (_e, opts: ExportOptions) => {
     try {
-      const out = await exportRange(opts, (p: ExportProgress) => {
+      const outputs = await exportRange(opts, (p: ExportProgress) => {
         windowGetter()?.webContents.send(IPC.eventExportProgress, p);
       });
-      return { success: true, outputPath: out };
+      return { success: true, outputPaths: outputs };
     } catch (err) {
       return { success: false, error: (err as Error).message };
     }

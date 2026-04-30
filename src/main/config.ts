@@ -38,10 +38,34 @@ export class ConfigManager {
   private config: AppConfig;
 
   constructor() {
-    // Always live alongside the executable on Windows; in dev we use cwd.
-    const base = app.isPackaged ? path.dirname(app.getPath('exe')) : process.cwd();
-    this.configPath = path.join(base, 'config.ini');
+    // In packaged builds the config lives in userData (e.g.
+    // %APPDATA%/ClipsOverlay/config.ini on Windows). That directory survives
+    // installer upgrades — putting it next to the .exe meant NSIS wiped the
+    // file on every update. In dev we keep it in cwd so it's easy to inspect.
+    if (app.isPackaged) {
+      this.configPath = path.join(app.getPath('userData'), 'config.ini');
+      this.migrateLegacyConfig();
+    } else {
+      this.configPath = path.join(process.cwd(), 'config.ini');
+    }
     this.config = this.load();
+  }
+
+  // One-shot migration for users upgrading from a build that wrote config.ini
+  // next to the executable. Best-effort: if the old file is gone (NSIS may
+  // delete it on uninstall), defaults are used and the user re-enters them
+  // once. From that point on, the file lives in userData and persists.
+  private migrateLegacyConfig(): void {
+    try {
+      if (fs.existsSync(this.configPath)) return;
+      const legacy = path.join(path.dirname(app.getPath('exe')), 'config.ini');
+      if (!fs.existsSync(legacy)) return;
+      fs.mkdirSync(path.dirname(this.configPath), { recursive: true });
+      fs.copyFileSync(legacy, this.configPath);
+      console.log(`[config] migrated ${legacy} → ${this.configPath}`);
+    } catch (err) {
+      console.error('[config] legacy migration failed:', err);
+    }
   }
 
   private defaults(): AppConfig {

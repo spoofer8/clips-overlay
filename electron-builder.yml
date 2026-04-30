@@ -11,8 +11,6 @@ files:
   - "!node_modules/**/*.{md,markdown,txt,html}"
   - "!**/{.DS_Store,.git,.gitignore,.gitattributes}"
 extraResources:
-  - from: config.ini
-    to: config.ini
   - from: build/tray-icon.png
     to: tray-icon.png
   - from: build/tray-iconTemplate.png

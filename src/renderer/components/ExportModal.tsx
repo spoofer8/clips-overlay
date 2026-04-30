@@ -5,7 +5,7 @@ import type { UiTrack } from '../store/appStore';
 
 export interface ExportResult {
   success: boolean;
-  outputPath?: string;
+  outputPaths?: string[];
   error?: string;
 }
 
@@ -44,9 +44,9 @@ export function ExportModal({
   const [codec, setCodec] = React.useState<'copy' | 'h264' | 'h265'>('h264');
   const [crf, setCrf] = React.useState(18);
   const [audioCodec, setAudioCodec] = React.useState<AudioCodec>('mp3');
-  const [audioTrack, setAudioTrack] = React.useState<number>(0);
+  const [audioTracks, setAudioTracks] = React.useState<number[]>([]);
   const [running, setRunning] = React.useState(false);
-  const [completedPath, setCompletedPath] = React.useState<string | null>(null);
+  const [completedPaths, setCompletedPaths] = React.useState<string[] | null>(null);
 
   const clipDir = React.useMemo(() => {
     const m = /^(.*)[\\/][^\\/]+$/.exec(clipPath);
@@ -57,10 +57,12 @@ export function ExportModal({
     if (open) {
       setFilename(defaultFilename);
       setRunning(false);
-      setCompletedPath(null);
+      setCompletedPaths(null);
       setExportDir(clipDir);
       setMode('video');
-      if (tracks.length > 0) setAudioTrack(tracks[0].index);
+      // Default: every track selected — "export all at once" is the most
+      // common reason to enter audio-only mode in the first place.
+      setAudioTracks(tracks.map((t) => t.index));
     }
   }, [open, defaultFilename, clipDir, tracks]);
 
@@ -85,9 +87,14 @@ export function ExportModal({
       return;
     }
     setRunning(true);
-    setCompletedPath(null);
+    setCompletedPaths(null);
     const sep = /\\/.test(exportDir) && !/\//.test(exportDir) ? '\\' : '/';
     const outputPath = `${exportDir.replace(/[\\/]+$/, '')}${sep}${finalFilename}`;
+    const selectedTracks = audioOnly
+      ? tracks
+          .filter((t) => audioTracks.includes(t.index))
+          .map((t) => ({ index: t.index, label: t.name }))
+      : [];
     const result = await onExport({
       clipPath,
       outputPath,
@@ -96,15 +103,21 @@ export function ExportModal({
       videoCodec: codec,
       crf,
       trackGains: tracks.map((t) => ({ index: t.index, gain: t.muted ? 0 : t.level, muted: t.muted })),
-      audioOnly: audioOnly ? { trackIndex: audioTrack, codec: audioCodec } : undefined
+      audioOnly: audioOnly ? { tracks: selectedTracks, codec: audioCodec } : undefined
     });
     setRunning(false);
-    if (result.success && result.outputPath) {
-      setCompletedPath(result.outputPath);
+    if (result.success && result.outputPaths && result.outputPaths.length > 0) {
+      setCompletedPaths(result.outputPaths);
     }
   };
 
-  const showProgress = progress && !completedPath;
+  const toggleAudioTrack = (index: number) =>
+    setAudioTracks((prev) =>
+      prev.includes(index) ? prev.filter((i) => i !== index) : [...prev, index]
+    );
+  const allAudioSelected = audioTracks.length === tracks.length && tracks.length > 0;
+
+  const showProgress = progress && !completedPaths;
 
   return (
     <div
@@ -116,15 +129,15 @@ export function ExportModal({
       <div onClick={(e) => e.stopPropagation()} style={modalShell()}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
           <div style={{ fontSize: 16, fontWeight: 600 }}>
-            {completedPath ? 'Export complete' : 'Export trimmed range'}
+            {completedPaths ? 'Export complete' : 'Export trimmed range'}
           </div>
           <button onClick={onClose} className="icon-btn" style={{ width: 26, height: 26, borderRadius: 8 }} disabled={running}>
             <X size={14} />
           </button>
         </div>
 
-        {completedPath ? (
-          <CompletedPanel path={completedPath} onRevealInFinder={onRevealInFinder} onClose={onClose} />
+        {completedPaths ? (
+          <CompletedPanel paths={completedPaths} onRevealInFinder={onRevealInFinder} onClose={onClose} />
         ) : (
           <>
             <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.6)', marginBottom: 14 }}>
@@ -219,20 +232,72 @@ export function ExportModal({
                   </div>
                 </Field>
 
-                <Field label="Track">
+                <Field
+                  label={
+                    audioTracks.length > 1
+                      ? `Tracks · ${audioTracks.length} selected`
+                      : audioTracks.length === 1
+                      ? 'Track'
+                      : 'Tracks · none selected'
+                  }
+                  hint={
+                    audioTracks.length > 1
+                      ? 'Selected tracks are mixed into a single audio file using the mixer levels.'
+                      : undefined
+                  }
+                >
                   {tracks.length === 0 ? (
                     <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.5)' }}>No audio tracks detected.</div>
                   ) : (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 2 }}>
+                        <button
+                          onClick={() =>
+                            setAudioTracks(allAudioSelected ? [] : tracks.map((t) => t.index))
+                          }
+                          disabled={running}
+                          style={{
+                            background: 'transparent',
+                            border: 'none',
+                            color: 'rgba(255,255,255,0.55)',
+                            fontSize: 10,
+                            fontWeight: 600,
+                            letterSpacing: '0.04em',
+                            textTransform: 'uppercase',
+                            cursor: running ? 'not-allowed' : 'pointer',
+                            padding: '2px 4px'
+                          }}
+                        >
+                          {allAudioSelected ? 'Clear' : 'Select all'}
+                        </button>
+                      </div>
                       {tracks.map((t) => {
-                        const active = audioTrack === t.index;
+                        const active = audioTracks.includes(t.index);
                         return (
                           <button
                             key={t.index}
-                            onClick={() => setAudioTrack(t.index)}
+                            onClick={() => toggleAudioTrack(t.index)}
                             disabled={running}
                             style={trackRow(active, running)}
                           >
+                            <span
+                              style={{
+                                width: 14,
+                                height: 14,
+                                borderRadius: 4,
+                                border: '1.5px solid ' + (active ? '#fff' : 'rgba(255,255,255,0.35)'),
+                                background: active ? '#fff' : 'transparent',
+                                flexShrink: 0,
+                                display: 'grid',
+                                placeItems: 'center',
+                                color: '#000',
+                                fontSize: 10,
+                                fontWeight: 700,
+                                lineHeight: 1
+                              }}
+                            >
+                              {active ? '✓' : ''}
+                            </span>
                             <span
                               style={{
                                 width: 8,
@@ -329,10 +394,18 @@ export function ExportModal({
               </button>
               <button
                 onClick={submit}
-                disabled={running || trim <= 0 || (audioOnly && tracks.length === 0)}
+                disabled={
+                  running ||
+                  trim <= 0 ||
+                  (audioOnly && (tracks.length === 0 || audioTracks.length === 0))
+                }
                 style={primaryBtn(running)}
               >
-                {running ? 'Encoding…' : 'Export'}
+                {running
+                  ? 'Encoding…'
+                  : audioOnly && audioTracks.length > 1
+                  ? `Export mix of ${audioTracks.length} tracks`
+                  : 'Export'}
               </button>
             </div>
           </>
@@ -343,21 +416,23 @@ export function ExportModal({
 }
 
 function CompletedPanel({
-  path,
+  paths,
   onRevealInFinder,
   onClose
 }: {
-  path: string;
+  paths: string[];
   onRevealInFinder: (p: string) => void;
   onClose: () => void;
 }): JSX.Element {
+  const first = paths[0];
+  const multi = paths.length > 1;
   return (
     <div>
       <div
         style={{
           display: 'flex',
           gap: 12,
-          alignItems: 'center',
+          alignItems: 'flex-start',
           padding: '14px 16px',
           background: 'rgba(155, 186, 177, 0.1)',
           border: '1px solid rgba(155, 186, 177, 0.25)',
@@ -365,29 +440,44 @@ function CompletedPanel({
           marginBottom: 16
         }}
       >
-        <CheckCircle2 size={22} color="#9bbab1" />
+        <CheckCircle2 size={22} color="#9bbab1" style={{ marginTop: 2 }} />
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 13, fontWeight: 600 }}>Saved successfully</div>
+          <div style={{ fontSize: 13, fontWeight: 600 }}>
+            {multi ? `${paths.length} files saved successfully` : 'Saved successfully'}
+          </div>
           <div
             style={{
-              fontSize: 11,
-              fontFamily: '"JetBrains Mono", monospace',
-              color: 'rgba(255,255,255,0.6)',
-              marginTop: 4,
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap'
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 4,
+              marginTop: 6,
+              maxHeight: 120,
+              overflow: 'auto'
             }}
-            title={path}
           >
-            {path}
+            {paths.map((p) => (
+              <div
+                key={p}
+                style={{
+                  fontSize: 11,
+                  fontFamily: '"JetBrains Mono", monospace',
+                  color: 'rgba(255,255,255,0.6)',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap'
+                }}
+                title={p}
+              >
+                {p}
+              </div>
+            ))}
           </div>
         </div>
       </div>
 
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
-        <button onClick={() => onRevealInFinder(path)} style={cancelBtn()}>
-          Show in Finder
+        <button onClick={() => onRevealInFinder(first)} style={cancelBtn()}>
+          {multi ? 'Show folder' : 'Show in Finder'}
         </button>
         <button onClick={onClose} style={primaryBtn(false)}>
           Done

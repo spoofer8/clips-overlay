@@ -63,14 +63,14 @@ export type AudioCodec = 'mp3' | 'wav' | 'flac' | 'aac';
 
 export interface ExportOptions {
   clipPath: string;
-  outputPath: string;
+  outputPath: string; // single-file output path; for multi-track audio it is treated as a template (label suffix is inserted before the extension)
   inSeconds: number;
   outSeconds: number;
   trackGains: { index: number; gain: number; muted: boolean }[];
   videoCodec: 'copy' | 'h264' | 'h265';
   crf: number;
   audioOnly?: {
-    trackIndex: number;
+    tracks: { index: number; label: string }[];
     codec: AudioCodec;
   };
 }

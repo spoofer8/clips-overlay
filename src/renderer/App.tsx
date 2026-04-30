@@ -379,10 +379,10 @@ export function App(): JSX.Element {
       const result = await window.electronAPI.ffmpegExport(opts);
       if (!result.success) {
         setExportProgress({ stage: `Failed: ${result.error ?? 'unknown'}`, progress: 0 });
-        return result;
+        return { success: false, error: result.error };
       }
       setExportProgress({ stage: 'Done', progress: 100 });
-      return result;
+      return { success: true, outputPaths: result.outputPaths ?? [] };
     } catch (err) {
       const error = (err as Error).message;
       setExportProgress({ stage: `Failed: ${error}`, progress: 0 });

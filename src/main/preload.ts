@@ -42,7 +42,7 @@ const api = {
     ipcRenderer.invoke(IPC.ffmpegThumbnails, clipPath, count),
   ffmpegExtractTracks: (clipPath: string): Promise<ExtractedTrack[]> =>
     ipcRenderer.invoke(IPC.ffmpegExtractTracks, clipPath),
-  ffmpegExport: (opts: ExportOptions): Promise<{ success: boolean; outputPath?: string; error?: string }> =>
+  ffmpegExport: (opts: ExportOptions): Promise<{ success: boolean; outputPaths?: string[]; error?: string }> =>
     ipcRenderer.invoke(IPC.ffmpegExport, opts),
   ffmpegExportCancel: (): Promise<void> => ipcRenderer.invoke(IPC.ffmpegExportCancel),
 
