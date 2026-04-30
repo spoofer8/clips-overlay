@@ -8,6 +8,20 @@ export interface WindowOptions {
   alwaysOnTop: boolean;
 }
 
+// Track per-window readiness so the first hotkey press doesn't fire show()
+// before the renderer has painted (which is what produced the original
+// "appears → disappears → fades back in" jarring sequence).
+const state = new WeakMap<BrowserWindow, { ready: boolean; pendingShow: boolean }>();
+
+function getState(win: BrowserWindow): { ready: boolean; pendingShow: boolean } {
+  let s = state.get(win);
+  if (!s) {
+    s = { ready: false, pendingShow: false };
+    state.set(win, s);
+  }
+  return s;
+}
+
 export function createOverlayWindow(opts: WindowOptions): BrowserWindow {
   const display = screen.getPrimaryDisplay().workAreaSize;
   const width = Math.max(Math.floor(display.width * 0.8), MIN_WIDTH);
@@ -31,7 +45,8 @@ export function createOverlayWindow(opts: WindowOptions): BrowserWindow {
       contextIsolation: true,
       sandbox: false,
       preload: path.join(__dirname, 'preload.js'),
-      webSecurity: true
+      webSecurity: true,
+      backgroundThrottling: false
     }
   });
 
@@ -41,21 +56,48 @@ export function createOverlayWindow(opts: WindowOptions): BrowserWindow {
     void win.loadURL('http://localhost:5173');
     win.webContents.openDevTools({ mode: 'detach' });
   } else {
-    // __dirname at runtime is dist/main/main; the renderer bundle is at dist/renderer.
     void win.loadFile(path.join(__dirname, '..', '..', 'renderer', 'index.html'));
   }
 
-  // Make sure transparent regions don't capture clicks for areas where the
-  // wallpaper is drawn — Electron handles this when transparent: true is set.
+  // Mark the window ready as soon as the renderer has painted its first frame.
+  // We don't auto-show here — that's the hotkey's job — but we do flush any
+  // show that arrived while the renderer was still loading.
+  win.once('ready-to-show', () => {
+    const s = getState(win);
+    s.ready = true;
+    if (s.pendingShow) {
+      s.pendingShow = false;
+      doShow(win);
+    }
+  });
+
   return win;
+}
+
+function doShow(win: BrowserWindow): void {
+  win.show();
+  win.focus();
+}
+
+export function showOverlay(win: BrowserWindow | null): void {
+  if (!win) return;
+  const s = getState(win);
+  if (!s.ready) {
+    s.pendingShow = true;
+    return;
+  }
+  doShow(win);
+}
+
+export function hideOverlay(win: BrowserWindow | null): void {
+  if (!win) return;
+  const s = getState(win);
+  s.pendingShow = false;
+  win.hide();
 }
 
 export function toggleWindow(win: BrowserWindow | null): void {
   if (!win) return;
-  if (win.isVisible()) {
-    win.hide();
-  } else {
-    win.show();
-    win.focus();
-  }
+  if (win.isVisible()) hideOverlay(win);
+  else showOverlay(win);
 }

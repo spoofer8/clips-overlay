@@ -11,6 +11,7 @@ interface TrackNode {
   muted: boolean;
   solo: boolean;
   buffer: Uint8Array<ArrayBuffer>;
+  fftBuffer: Uint8Array<ArrayBuffer>;
 }
 
 const DRIFT_THRESHOLD = 0.08; // seconds
@@ -63,7 +64,8 @@ export class AudioGraph {
         level: 1,
         muted: false,
         solo: false,
-        buffer: new Uint8Array(new ArrayBuffer(analyser.fftSize))
+        buffer: new Uint8Array(new ArrayBuffer(analyser.fftSize)),
+        fftBuffer: new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount))
       });
     }
     this.recomputeGains();
@@ -184,6 +186,37 @@ export class AudioGraph {
     }
     if (peak <= 0.0001) return -60;
     return 20 * Math.log10(peak);
+  }
+
+  // Fills `out` with `out.length` band amplitudes (0..255) derived from the
+  // track's analyser. Bands are quadratically-spaced across the FFT so low
+  // frequencies are emphasized — that's what gives the EQ-style visualizer
+  // its "voice call" look (mids+highs sit on the right, bass thumps left).
+  public getFrequencyBars(index: number, out: Uint8Array): void {
+    const t = this.tracks.get(index);
+    if (!t) {
+      out.fill(0);
+      return;
+    }
+    t.analyser.getByteFrequencyData(t.fftBuffer);
+    const fft = t.fftBuffer.length;
+    const N = out.length;
+    // Skip the very lowest bin (DC + sub-rumble) — looks cleaner.
+    const minBin = 1;
+    const maxBin = Math.floor(fft * 0.85); // top 15% is mostly noise
+    for (let b = 0; b < N; b++) {
+      const t0 = b / N;
+      const t1 = (b + 1) / N;
+      const start = Math.max(minBin, Math.floor(minBin + (maxBin - minBin) * t0 * t0));
+      const end = Math.max(start + 1, Math.floor(minBin + (maxBin - minBin) * t1 * t1));
+      let sum = 0;
+      let count = 0;
+      for (let i = start; i < end && i < fft; i++) {
+        sum += t.fftBuffer[i];
+        count++;
+      }
+      out[b] = count > 0 ? Math.min(255, Math.round(sum / count)) : 0;
+    }
   }
 }
 

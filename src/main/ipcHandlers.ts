@@ -9,6 +9,7 @@ import type { Updater } from './updater';
 import { probe, generateThumbnails } from './ffmpegService';
 import { extractTracks } from './audioService';
 import { exportRange, cancelExport } from './exportService';
+import { hideOverlay } from './windowManager';
 import type { AppConfig, ClipMetaPersistent, ExportOptions, ExportProgress } from '../shared/types';
 
 interface Deps {
@@ -25,7 +26,7 @@ export function registerIpc(deps: Deps): void {
   const { config, scanner, db, updater, windowGetter, onConfigChanged, setQuitting } = deps;
 
   // Window controls
-  ipcMain.on(IPC.windowHide, () => windowGetter()?.hide());
+  ipcMain.on(IPC.windowHide, () => hideOverlay(windowGetter()));
   ipcMain.on(IPC.windowMinimize, () => windowGetter()?.minimize());
   ipcMain.on(IPC.windowToggleFullscreen, () => {
     const w = windowGetter();

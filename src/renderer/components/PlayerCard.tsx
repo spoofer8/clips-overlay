@@ -28,6 +28,8 @@ interface Props {
   onToggleLoop: () => void;
   onSetIn: () => void;
   onSetOut: () => void;
+  onSetInAt: (t: number) => void;
+  onSetOutAt: (t: number) => void;
   onClearMarks: () => void;
   onAddTag: () => void;
   onExport: () => void;
@@ -152,6 +154,8 @@ export function PlayerCard(props: Props): JSX.Element {
         onToggleLoop={props.onToggleLoop}
         onSetIn={props.onSetIn}
         onSetOut={props.onSetOut}
+        onSetInAt={props.onSetInAt}
+        onSetOutAt={props.onSetOutAt}
         onClearMarks={props.onClearMarks}
         onAddTag={props.onAddTag}
         onExport={props.onExport}

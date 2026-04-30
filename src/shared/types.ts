@@ -101,5 +101,5 @@ export interface ClipMetaPersistent {
   lastPosition: number;
   inPoint?: number;
   outPoint?: number;
-  trackLevels: { index: number; level: number; muted: boolean }[];
+  trackLevels: { index: number; level: number; muted: boolean; name?: string }[];
 }

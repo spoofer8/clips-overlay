@@ -86,6 +86,7 @@ export interface AppState {
   toggleTrackMute: (index: number) => void;
   toggleTrackSolo: (index: number) => void;
   setTrackPeakDb: (index: number, db: number) => void;
+  setTrackName: (index: number, name: string) => void;
   setMixerView: (v: 'wave' | 'meter') => void;
   setMasterDb: (db: number) => void;
 
@@ -160,7 +161,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       const saved = persistedMap.get(t.index);
       return {
         index: t.index,
-        name: t.title || guessTrackName(i, t.language),
+        name: saved?.name || t.title || guessTrackName(i, t.language),
         codec: t.codec.toUpperCase(),
         channels: t.channels,
         language: t.language,
@@ -200,6 +201,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ tracks: get().tracks.map((t) => (t.index === index ? { ...t, solo: !t.solo } : t)) }),
   setTrackPeakDb: (index, db) =>
     set({ tracks: get().tracks.map((t) => (t.index === index ? { ...t, peakDb: db } : t)) }),
+  setTrackName: (index, name) =>
+    set({ tracks: get().tracks.map((t) => (t.index === index ? { ...t, name } : t)) }),
   setMixerView: (v) => set({ mixerView: v }),
   setMasterDb: (db) => set({ masterDb: db }),
 

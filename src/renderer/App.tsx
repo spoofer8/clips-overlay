@@ -163,11 +163,18 @@ export function App(): JSX.Element {
           if (Math.abs(db - tr.peakDb) > 1) useAppStore.getState().setTrackPeakDb(tr.index, db);
         }
 
-        // Loop range enforcement
+        // Selection-scoped playback: when in/out are set, treat the range as
+        // the playable region. Wrap on hit if looping, otherwise pause.
         const { inPoint, outPoint, looping, playing } = useAppStore.getState().player;
-        if (looping && playing && inPoint != null && outPoint != null && t >= outPoint - 0.02) {
-          v.currentTime = inPoint;
-          audioGraph.seek(inPoint);
+        if (playing && inPoint != null && outPoint != null && outPoint > inPoint && t >= outPoint - 0.02) {
+          if (looping) {
+            v.currentTime = inPoint;
+            audioGraph.seek(inPoint);
+          } else {
+            v.pause();
+            v.currentTime = outPoint;
+            audioGraph.seek(outPoint);
+          }
         }
       }
       raf = requestAnimationFrame(tick);
@@ -229,7 +236,7 @@ export function App(): JSX.Element {
         lastPosition: player.currentTime,
         inPoint: player.inPoint ?? undefined,
         outPoint: player.outPoint ?? undefined,
-        trackLevels: tracks.map((t) => ({ index: t.index, level: t.level, muted: t.muted }))
+        trackLevels: tracks.map((t) => ({ index: t.index, level: t.level, muted: t.muted, name: t.name }))
       });
     }, 500);
     return () => window.clearTimeout(id);
@@ -239,7 +246,18 @@ export function App(): JSX.Element {
   // Player actions
   // ────────────────────────────────────────────────────────────
   const onPlay = React.useCallback(() => {
-    void videoRef.current?.play();
+    const v = videoRef.current;
+    if (!v) return;
+    // If a trim range is set and the playhead is outside it, snap to the
+    // start of the range so play always begins inside the selection.
+    const { inPoint, outPoint } = useAppStore.getState().player;
+    if (inPoint != null && outPoint != null && outPoint > inPoint) {
+      if (v.currentTime < inPoint || v.currentTime >= outPoint - 0.02) {
+        v.currentTime = inPoint;
+        audioGraph.seek(inPoint);
+      }
+    }
+    void v.play();
   }, []);
   const onPause = React.useCallback(() => {
     videoRef.current?.pause();
@@ -275,6 +293,8 @@ export function App(): JSX.Element {
   const onSetOut = React.useCallback(() => {
     if (videoRef.current) useAppStore.getState().setOutPoint(videoRef.current.currentTime);
   }, []);
+  const onSetInAt = React.useCallback((t: number) => useAppStore.getState().setInPoint(t), []);
+  const onSetOutAt = React.useCallback((t: number) => useAppStore.getState().setOutPoint(t), []);
   const onClearMarks = React.useCallback(() => {
     useAppStore.getState().setInPoint(null);
     useAppStore.getState().setOutPoint(null);
@@ -476,6 +496,8 @@ export function App(): JSX.Element {
             onToggleLoop={onToggleLoop}
             onSetIn={onSetIn}
             onSetOut={onSetOut}
+            onSetInAt={onSetInAt}
+            onSetOutAt={onSetOutAt}
             onClearMarks={onClearMarks}
             onAddTag={onAddTag}
             onExport={() => store.setExportOpen(true)}
@@ -493,6 +515,7 @@ export function App(): JSX.Element {
           onSetLevel={store.setTrackLevel}
           onToggleMute={store.toggleTrackMute}
           onToggleSolo={store.toggleTrackSolo}
+          onRenameTrack={store.setTrackName}
         />
       </div>
 

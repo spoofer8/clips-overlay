@@ -60,12 +60,17 @@ export class ConfigManager {
       }
       const parsed = ini.parse(fs.readFileSync(this.configPath, 'utf-8'));
       const s = (parsed[SECTION] ?? {}) as Record<string, unknown>;
+      const rawFolder =
+        typeof s.videosFolder === 'string' && (s.videosFolder as string).length > 0
+          ? (s.videosFolder as string)
+          : fallback.videosFolder;
+      // Resolve relative paths (e.g. "./videos") against the config file's
+      // directory — that way scanner / clip:// protocol always see absolute
+      // paths regardless of how the user wrote it in the ini.
+      const videosFolder = path.resolve(path.dirname(this.configPath), rawFolder);
       return {
         hotkey: typeof s.hotkey === 'string' && s.hotkey.length > 0 ? (s.hotkey as string) : fallback.hotkey,
-        videosFolder:
-          typeof s.videosFolder === 'string' && (s.videosFolder as string).length > 0
-            ? (s.videosFolder as string)
-            : fallback.videosFolder,
+        videosFolder,
         glassIntensity: clamp(
           typeof s.glassIntensity === 'number'
             ? (s.glassIntensity as number)
@@ -118,9 +123,12 @@ export class ConfigManager {
   }
 
   public save(partial: Partial<AppConfig>): AppConfig {
+    const nextFolderRaw = partial.videosFolder ?? this.config.videosFolder;
+    const videosFolder = path.resolve(path.dirname(this.configPath), nextFolderRaw);
     this.config = {
       ...this.config,
       ...partial,
+      videosFolder,
       glassIntensity: clamp(partial.glassIntensity ?? this.config.glassIntensity, 0.3, 1.6),
       density: asDensity(partial.density ?? this.config.density),
       autoUpdate: asBool(partial.autoUpdate ?? this.config.autoUpdate, this.config.autoUpdate),

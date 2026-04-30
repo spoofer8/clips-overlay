@@ -34,10 +34,14 @@ interface Props {
   onToggleLoop: () => void;
   onSetIn: () => void;
   onSetOut: () => void;
+  onSetInAt: (t: number) => void;
+  onSetOutAt: (t: number) => void;
   onClearMarks: () => void;
   onAddTag: () => void;
   onExport: () => void;
 }
+
+type DragKind = 'in' | 'out' | 'playhead';
 
 export function TransportBar(props: Props): JSX.Element {
   const {
@@ -59,20 +63,23 @@ export function TransportBar(props: Props): JSX.Element {
     onToggleLoop,
     onSetIn,
     onSetOut,
+    onSetInAt,
+    onSetOutAt,
     onClearMarks,
     onAddTag,
     onExport
   } = props;
 
   const trackRef = React.useRef<HTMLDivElement | null>(null);
-  const [draggingMark, setDraggingMark] = React.useState<null | 'in' | 'out' | 'playhead'>(null);
+  const [drag, setDrag] = React.useState<DragKind | null>(null);
 
   const fraction = duration > 0 ? Math.max(0, Math.min(1, currentTime / duration)) : 0;
-  const inFrac = duration > 0 && inPoint != null ? inPoint / duration : null;
-  const outFrac = duration > 0 && outPoint != null ? outPoint / duration : null;
+  const inFrac = duration > 0 && inPoint != null ? Math.max(0, Math.min(1, inPoint / duration)) : null;
+  const outFrac = duration > 0 && outPoint != null ? Math.max(0, Math.min(1, outPoint / duration)) : null;
+  const hasSelection = inFrac != null && outFrac != null && outFrac > inFrac;
 
-  const seekFromEvent = React.useCallback(
-    (e: React.MouseEvent | MouseEvent) => {
+  const timeFromEvent = React.useCallback(
+    (e: { clientX: number }) => {
       const el = trackRef.current;
       if (!el || duration <= 0) return null;
       const rect = el.getBoundingClientRect();
@@ -83,21 +90,28 @@ export function TransportBar(props: Props): JSX.Element {
   );
 
   React.useEffect(() => {
-    if (!draggingMark) return;
+    if (!drag) return;
     const onMove = (e: MouseEvent) => {
-      const t = seekFromEvent(e);
+      const t = timeFromEvent(e);
       if (t == null) return;
-      if (draggingMark === 'playhead') onSeek(t);
-      // Drag-mark adjustment is forwarded via custom events; for simplicity we treat as seek + set marks.
+      if (drag === 'playhead') {
+        onSeek(t);
+      } else if (drag === 'in') {
+        const max = outPoint != null ? outPoint - 0.05 : duration;
+        onSetInAt(Math.max(0, Math.min(t, max)));
+      } else {
+        const min = inPoint != null ? inPoint + 0.05 : 0;
+        onSetOutAt(Math.max(min, Math.min(t, duration)));
+      }
     };
-    const onUp = () => setDraggingMark(null);
+    const onUp = () => setDrag(null);
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
     return () => {
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
     };
-  }, [draggingMark, onSeek, seekFromEvent]);
+  }, [drag, duration, inPoint, outPoint, onSeek, onSetInAt, onSetOutAt, timeFromEvent]);
 
   return (
     <div
@@ -119,10 +133,12 @@ export function TransportBar(props: Props): JSX.Element {
         <div
           ref={trackRef}
           onMouseDown={(e) => {
-            const t = seekFromEvent(e);
+            // Mousedown on the empty timeline scrubs the playhead. Drag-handle
+            // mousedowns stop propagation below, so they don't trigger this.
+            const t = timeFromEvent(e);
             if (t != null) {
               onSeek(t);
-              setDraggingMark('playhead');
+              setDrag('playhead');
             }
           }}
           style={{ flex: 1, position: 'relative', height: 24, display: 'flex', alignItems: 'center', cursor: 'pointer' }}
@@ -149,12 +165,32 @@ export function TransportBar(props: Props): JSX.Element {
                   background: src
                     ? `url(${clipUrl(src)}) center/cover no-repeat`
                     : 'rgba(255,255,255,0.04)',
-                  opacity: 0.55
+                  opacity: hasSelection ? 0.3 : 0.55
                 }}
               />
             ))}
           </div>
 
+          {/* Selection highlight between in and out */}
+          {hasSelection && (
+            <div
+              style={{
+                position: 'absolute',
+                left: `${inFrac * 100}%`,
+                width: `${(outFrac - inFrac) * 100}%`,
+                top: 4,
+                bottom: 4,
+                background: 'rgba(255,255,255,0.16)',
+                border: '1px solid rgba(255,255,255,0.3)',
+                borderLeftWidth: 0,
+                borderRightWidth: 0,
+                pointerEvents: 'none'
+              }}
+            />
+          )}
+
+          {/* Playhead progress fill (dimmed when a selection is active so it
+              doesn't compete with the highlight visually). */}
           <div
             style={{
               position: 'absolute',
@@ -165,35 +201,36 @@ export function TransportBar(props: Props): JSX.Element {
               background: 'linear-gradient(90deg, rgba(255,255,255,0.15), rgba(255,255,255,0.35))',
               borderRadius: 3,
               mixBlendMode: 'overlay',
-              pointerEvents: 'none'
+              pointerEvents: 'none',
+              opacity: hasSelection ? 0.4 : 1
             }}
           />
+
+          {/* Trim handles — two draggable "freeze frame" markers */}
           {inFrac != null && (
-            <div
-              style={{
-                position: 'absolute',
-                left: `${inFrac * 100}%`,
-                top: 0,
-                bottom: 0,
-                width: 2,
-                background: '#fff',
-                pointerEvents: 'none'
+            <TrimHandle
+              side="in"
+              fraction={inFrac}
+              dragging={drag === 'in'}
+              onMouseDown={(e) => {
+                e.stopPropagation();
+                setDrag('in');
               }}
             />
           )}
           {outFrac != null && (
-            <div
-              style={{
-                position: 'absolute',
-                left: `${outFrac * 100}%`,
-                top: 0,
-                bottom: 0,
-                width: 2,
-                background: '#fff',
-                pointerEvents: 'none'
+            <TrimHandle
+              side="out"
+              fraction={outFrac}
+              dragging={drag === 'out'}
+              onMouseDown={(e) => {
+                e.stopPropagation();
+                setDrag('out');
               }}
             />
           )}
+
+          {/* Playhead line + knob */}
           <div
             style={{
               position: 'absolute',
@@ -219,12 +256,16 @@ export function TransportBar(props: Props): JSX.Element {
             }}
           />
         </div>
-        <div style={{ ...tcStyle(0.55), textAlign: 'right' }}>{timecode(duration, fps || 60)}</div>
+        <div style={{ ...tcStyle(0.55), textAlign: 'right' }}>
+          {hasSelection
+            ? `${timecode(outPoint! - inPoint!, fps || 60)} sel`
+            : timecode(duration, fps || 60)}
+        </div>
       </div>
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <button className="icon-btn" style={iconBtnStyle(28)} title="Step back 1 frame" onClick={onStepBack}>
+          <button className="icon-btn" style={iconBtnStyle(28)} title="Step back 1 frame (,)" onClick={onStepBack}>
             <ChevronFirst size={14} />
           </button>
           {playing ? (
@@ -248,7 +289,7 @@ export function TransportBar(props: Props): JSX.Element {
           ) : (
             <button
               onClick={onPlay}
-              title="Play (Space)"
+              title={hasSelection ? 'Play selection (Space)' : 'Play (Space)'}
               style={{
                 width: 38,
                 height: 38,
@@ -264,7 +305,7 @@ export function TransportBar(props: Props): JSX.Element {
               <Play size={14} fill="currentColor" />
             </button>
           )}
-          <button className="icon-btn" style={iconBtnStyle(28)} title="Step forward 1 frame" onClick={onStepForward}>
+          <button className="icon-btn" style={iconBtnStyle(28)} title="Step forward 1 frame (.)" onClick={onStepForward}>
             <ChevronLast size={14} />
           </button>
         </div>
@@ -303,27 +344,38 @@ export function TransportBar(props: Props): JSX.Element {
             className="icon-btn"
             data-active={looping || undefined}
             style={iconBtnStyle(28)}
-            title="Loop in/out range"
+            title="Loop selection"
             onClick={onToggleLoop}
           >
             <Repeat size={14} />
           </button>
           <button
             className="icon-btn"
+            data-active={inPoint != null || undefined}
             style={iconBtnStyle(28)}
-            title="Set in/out at playhead (I/O); right-click clears"
-            onClick={(e) => {
-              if (e.shiftKey) onSetOut();
-              else onSetIn();
-            }}
-            onContextMenu={(e) => {
-              e.preventDefault();
-              onClearMarks();
-            }}
+            title="Set in point at playhead (I)"
+            onClick={onSetIn}
+          >
+            <span style={{ fontSize: 10, fontWeight: 700, fontFamily: '"JetBrains Mono", monospace' }}>I</span>
+          </button>
+          <button
+            className="icon-btn"
+            data-active={outPoint != null || undefined}
+            style={iconBtnStyle(28)}
+            title="Set out point at playhead (O)"
+            onClick={onSetOut}
+          >
+            <span style={{ fontSize: 10, fontWeight: 700, fontFamily: '"JetBrains Mono", monospace' }}>O</span>
+          </button>
+          <button
+            className="icon-btn"
+            style={iconBtnStyle(28)}
+            title="Clear in/out"
+            onClick={onClearMarks}
           >
             <Scissors size={14} />
           </button>
-          <button className="icon-btn" style={iconBtnStyle(28)} title="Add tag" onClick={onAddTag}>
+          <button className="icon-btn" style={iconBtnStyle(28)} title="Edit tag sidecar" onClick={onAddTag}>
             <Tag size={14} />
           </button>
         </div>
@@ -346,6 +398,69 @@ export function TransportBar(props: Props): JSX.Element {
         >
           <Upload size={12} /> Export Range
         </button>
+      </div>
+    </div>
+  );
+}
+
+interface HandleProps {
+  side: 'in' | 'out';
+  fraction: number;
+  dragging: boolean;
+  onMouseDown: (e: React.MouseEvent) => void;
+}
+
+function TrimHandle({ side, fraction, dragging, onMouseDown }: HandleProps): JSX.Element {
+  const isIn = side === 'in';
+  // 12px-wide flag with the line aligned to the in/out edge of the selection.
+  const widthPx = 12;
+  const leftCalc = isIn ? `calc(${fraction * 100}% - ${widthPx}px)` : `${fraction * 100}%`;
+  return (
+    <div
+      onMouseDown={onMouseDown}
+      title={isIn ? 'Drag to set in point' : 'Drag to set out point'}
+      style={{
+        position: 'absolute',
+        left: leftCalc,
+        top: -4,
+        bottom: -4,
+        width: widthPx,
+        cursor: 'ew-resize',
+        zIndex: 2
+      }}
+    >
+      {/* Vertical line that hugs the selection edge */}
+      <div
+        style={{
+          position: 'absolute',
+          [isIn ? 'right' : 'left']: 0,
+          top: 4,
+          bottom: 4,
+          width: 2,
+          background: '#fff',
+          boxShadow: dragging ? '0 0 10px rgba(255,255,255,0.85)' : '0 0 6px rgba(0,0,0,0.5)'
+        }}
+      />
+      {/* Flag/tab pointing inward into the selection */}
+      <div
+        style={{
+          position: 'absolute',
+          [isIn ? 'right' : 'left']: 0,
+          top: -1,
+          width: 10,
+          height: 12,
+          background: '#fff',
+          color: '#000',
+          fontSize: 8,
+          fontWeight: 700,
+          fontFamily: '"JetBrains Mono", monospace',
+          display: 'grid',
+          placeItems: 'center',
+          borderRadius: isIn ? '3px 0 0 3px' : '0 3px 3px 0',
+          boxShadow: dragging ? '0 0 10px rgba(255,255,255,0.7)' : '0 1px 2px rgba(0,0,0,0.5)'
+        }}
+      >
+        {isIn ? 'I' : 'O'}
       </div>
     </div>
   );

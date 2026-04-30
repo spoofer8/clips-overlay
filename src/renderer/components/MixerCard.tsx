@@ -14,10 +14,12 @@ interface Props {
   onSetLevel: (index: number, level: number) => void;
   onToggleMute: (index: number) => void;
   onToggleSolo: (index: number) => void;
+  onRenameTrack: (index: number, name: string) => void;
 }
 
 export function MixerCard(props: Props): JSX.Element {
-  const { intensity, tracks, view, masterDb, progress, onSetView, onSetLevel, onToggleMute, onToggleSolo } = props;
+  const { intensity, tracks, view, masterDb, progress, onSetView, onSetLevel, onToggleMute, onToggleSolo, onRenameTrack } = props;
+  const anySolo = tracks.some((t) => t.solo);
 
   return (
     <Glass intensity={intensity} style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden', minHeight: 0 }}>
@@ -59,9 +61,11 @@ export function MixerCard(props: Props): JSX.Element {
               track={t}
               view={view}
               progress={progress}
+              bypassed={t.muted || (anySolo && !t.solo)}
               onSetLevel={onSetLevel}
               onToggleMute={onToggleMute}
               onToggleSolo={onToggleSolo}
+              onRename={onRenameTrack}
             />
           ))
         )}
@@ -89,14 +93,27 @@ interface TrackProps {
   track: UiTrack;
   view: 'wave' | 'meter';
   progress: number;
+  bypassed: boolean;
   onSetLevel: (i: number, lvl: number) => void;
   onToggleMute: (i: number) => void;
   onToggleSolo: (i: number) => void;
+  onRename: (i: number, name: string) => void;
 }
 
-function TrackStrip({ track, view, progress, onSetLevel, onToggleMute, onToggleSolo }: TrackProps): JSX.Element {
+function TrackStrip({ track, view, bypassed, onSetLevel, onToggleMute, onToggleSolo, onRename }: TrackProps): JSX.Element {
   const sliderRef = React.useRef<HTMLDivElement | null>(null);
   const dragging = React.useRef(false);
+  const [editingName, setEditingName] = React.useState(false);
+  const [draftName, setDraftName] = React.useState(track.name);
+  React.useEffect(() => {
+    if (!editingName) setDraftName(track.name);
+  }, [track.name, editingName]);
+
+  const commitName = () => {
+    const next = draftName.trim();
+    if (next && next !== track.name) onRename(track.index, next);
+    setEditingName(false);
+  };
 
   const setFromEvent = React.useCallback(
     (e: React.MouseEvent | MouseEvent) => {
@@ -134,7 +151,10 @@ function TrackStrip({ track, view, progress, onSetLevel, onToggleMute, onToggleS
         background: 'rgba(255,255,255,0.04)',
         border: '1px solid rgba(255,255,255,0.06)',
         borderRadius: 12,
-        marginBottom: 8
+        marginBottom: 8,
+        opacity: bypassed ? 0.42 : 1,
+        filter: bypassed ? 'saturate(0.45)' : 'none',
+        transition: 'opacity 140ms ease, filter 140ms ease'
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -148,19 +168,70 @@ function TrackStrip({ track, view, progress, onSetLevel, onToggleMute, onToggleS
             flexShrink: 0
           }}
         />
-        <div
-          style={{
-            fontSize: 12,
-            fontWeight: 600,
-            flex: 1,
-            letterSpacing: '-0.01em',
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap'
-          }}
-        >
-          {track.name}
-        </div>
+        {editingName ? (
+          <input
+            autoFocus
+            value={draftName}
+            onChange={(e) => setDraftName(e.target.value)}
+            onBlur={commitName}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                commitName();
+              } else if (e.key === 'Escape') {
+                e.preventDefault();
+                setDraftName(track.name);
+                setEditingName(false);
+              }
+            }}
+            style={{
+              flex: 1,
+              fontSize: 12,
+              fontWeight: 600,
+              letterSpacing: '-0.01em',
+              padding: '2px 6px',
+              borderRadius: 6,
+              background: 'rgba(255,255,255,0.08)',
+              border: '1px solid rgba(255,255,255,0.18)',
+              color: '#fff',
+              outline: 'none',
+              minWidth: 0
+            }}
+          />
+        ) : (
+          <button
+            onClick={() => setEditingName(true)}
+            title="Click to rename"
+            style={{
+              fontSize: 12,
+              fontWeight: 600,
+              flex: 1,
+              minWidth: 0,
+              letterSpacing: '-0.01em',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+              textAlign: 'left',
+              padding: '2px 6px',
+              marginLeft: -6,
+              borderRadius: 6,
+              background: 'transparent',
+              border: '1px solid transparent',
+              color: 'inherit',
+              cursor: 'text'
+            }}
+            onMouseEnter={(e) => {
+              (e.currentTarget as HTMLButtonElement).style.background = 'rgba(255,255,255,0.04)';
+              (e.currentTarget as HTMLButtonElement).style.borderColor = 'rgba(255,255,255,0.08)';
+            }}
+            onMouseLeave={(e) => {
+              (e.currentTarget as HTMLButtonElement).style.background = 'transparent';
+              (e.currentTarget as HTMLButtonElement).style.borderColor = 'transparent';
+            }}
+          >
+            {track.name}
+          </button>
+        )}
         <button
           className="icon-btn"
           data-active={track.solo || undefined}
@@ -183,7 +254,7 @@ function TrackStrip({ track, view, progress, onSetLevel, onToggleMute, onToggleS
 
       <div style={{ margin: '8px 0 6px' }}>
         {view === 'wave' ? (
-          <Waveform peaks={track.peaks} color={track.color} height={22} progress={progress} />
+          <Waveform trackIndex={track.index} color={track.color} height={22} active={!bypassed} />
         ) : (
           <PeakMeter peakDb={track.peakDb} color={track.color} />
         )}

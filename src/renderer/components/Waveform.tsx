@@ -1,47 +1,88 @@
-import React, { useMemo } from 'react';
+import React from 'react';
+import { audioGraph } from '../audio/audioGraph';
 
 interface Props {
-  peaks: number[];
+  trackIndex: number;
   color: string;
   height?: number;
-  progress?: number; // 0..1
-  opacity?: number;
+  barCount?: number;
+  active?: boolean; // muted/bypassed tracks idle to a flat baseline
 }
 
-export function Waveform({ peaks, color, height = 22, progress = 0, opacity = 0.9 }: Props): JSX.Element {
-  const id = React.useId();
-  const path = useMemo(() => buildPath(peaks, 300, height), [peaks, height]);
-  const mirror = useMemo(() => buildPath(peaks.slice().reverse(), 300, height, true), [peaks, height]);
-  const safeProgress = Math.max(0, Math.min(1, progress));
+// Reactive EQ-style visualizer. Bars are mirrored above/below the centerline
+// and driven by the live AnalyserNode of the matching track — so when you
+// hear a bass thump in Discord, the left bars jump; vocals jump the mids.
+//
+// We update DOM attributes imperatively per frame to avoid React reconciling
+// 28 children at 60 fps for every track in the mixer.
+export function Waveform({ trackIndex, color, height = 22, barCount = 28, active = true }: Props): JSX.Element {
+  const rectsRef = React.useRef<(SVGRectElement | null)[]>([]);
+  const dataRef = React.useRef<Uint8Array>(new Uint8Array(barCount));
+  const smoothedRef = React.useRef<Float32Array>(new Float32Array(barCount));
+
+  // Resize buffers if barCount changes.
+  if (dataRef.current.length !== barCount) {
+    dataRef.current = new Uint8Array(barCount);
+    smoothedRef.current = new Float32Array(barCount);
+    rectsRef.current.length = barCount;
+  }
+
+  const activeRef = React.useRef(active);
+  activeRef.current = active;
+
+  React.useEffect(() => {
+    let raf = 0;
+    const half = height / 2;
+    const usable = half - 1;
+    const tick = () => {
+      audioGraph.getFrequencyBars(trackIndex, dataRef.current);
+      const isActive = activeRef.current;
+      for (let i = 0; i < barCount; i++) {
+        // Slight perceptual curve so quiet bands don't look completely flat.
+        const raw = (dataRef.current[i] / 255) ** 0.7;
+        const target = isActive ? raw : raw * 0.05;
+        const prev = smoothedRef.current[i];
+        // Fast attack, slow decay — looks musical instead of jittery.
+        const next = target > prev ? prev * 0.35 + target * 0.65 : prev * 0.82 + target * 0.18;
+        smoothedRef.current[i] = next;
+        const h = Math.max(1.6, next * usable * 2);
+        const rect = rectsRef.current[i];
+        if (rect) {
+          rect.setAttribute('y', String(half - h / 2));
+          rect.setAttribute('height', String(h));
+        }
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [trackIndex, height, barCount]);
+
+  // Internal viewBox width — SVG scales to fill its container regardless.
+  const SLOT = 6;
+  const W = barCount * SLOT;
 
   return (
-    <div style={{ position: 'relative', height, width: '100%' }}>
-      <svg viewBox={`0 0 300 ${height}`} preserveAspectRatio="none" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}>
-        <defs>
-          <linearGradient id={`wf-${id}`} x1="0" y1="0" x2="1" y2="0">
-            <stop offset={safeProgress} stopColor={color} stopOpacity={opacity} />
-            <stop offset={safeProgress} stopColor={color} stopOpacity={opacity * 0.35} />
-            <stop offset="1" stopColor={color} stopOpacity={opacity * 0.35} />
-          </linearGradient>
-        </defs>
-        <path d={path} stroke={`url(#wf-${id})`} strokeWidth={1} fill="none" />
-        <path d={mirror} stroke={`url(#wf-${id})`} strokeWidth={1} fill="none" opacity={0.55} />
-      </svg>
-    </div>
+    <svg
+      viewBox={`0 0 ${W} ${height}`}
+      preserveAspectRatio="none"
+      style={{ width: '100%', height, display: 'block' }}
+    >
+      {Array.from({ length: barCount }).map((_, i) => (
+        <rect
+          key={i}
+          ref={(el) => {
+            rectsRef.current[i] = el;
+          }}
+          x={i * SLOT + 1}
+          y={height / 2 - 0.8}
+          width={SLOT - 2}
+          height={1.6}
+          rx={(SLOT - 2) / 2}
+          fill={color}
+          opacity={0.85}
+        />
+      ))}
+    </svg>
   );
-}
-
-function buildPath(peaks: number[], width: number, height: number, mirror = false): string {
-  if (peaks.length === 0) return `M 0 ${height / 2} L ${width} ${height / 2}`;
-  const half = height / 2;
-  const usable = half - 2;
-  const N = peaks.length;
-  let d = `M 0 ${half}`;
-  for (let i = 0; i < N; i++) {
-    const x = (i / Math.max(1, N - 1)) * width;
-    const env = Math.sin((i / N) * Math.PI) * 0.7 + 0.3;
-    const a = peaks[i] * env * usable * (mirror ? -1 : 1);
-    d += ` L ${x.toFixed(1)} ${(half + a).toFixed(1)}`;
-  }
-  return d;
 }

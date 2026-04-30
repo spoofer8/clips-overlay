@@ -1,6 +1,6 @@
 {
   "name": "clips-overlay",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "Floating-glass clip review overlay with multi-track audio mixing, frame-stepping, trim, and ffmpeg export",
   "main": "dist/main/main/index.js",
   "author": "umair",

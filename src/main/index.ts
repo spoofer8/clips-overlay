@@ -6,7 +6,7 @@ import { ConfigManager } from './config';
 import { VideoScanner } from './videoScanner';
 import { ClipDb } from './clipDb';
 import { Updater } from './updater';
-import { createOverlayWindow, toggleWindow } from './windowManager';
+import { createOverlayWindow, hideOverlay, toggleWindow } from './windowManager';
 import { registerIpc } from './ipcHandlers';
 import { IPC } from '../shared/ipcChannels';
 import type { AppConfig } from '../shared/types';
@@ -235,7 +235,7 @@ app.on('ready', () => {
   win.on('close', (e) => {
     if (!isQuitting) {
       e.preventDefault();
-      win?.hide();
+      hideOverlay(win);
     }
   });
 
