@@ -1,0 +1,542 @@
+import React from 'react';
+import { Wallpaper } from './components/Wallpaper';
+import { WindowChrome } from './components/WindowChrome';
+import { LibraryCard } from './components/LibraryCard';
+import { PlayerCard } from './components/PlayerCard';
+import { MixerCard } from './components/MixerCard';
+import { SettingsModal } from './components/SettingsModal';
+import { ExportModal } from './components/ExportModal';
+import { UpdateModal } from './components/UpdateModal';
+import { useAppStore } from './store/appStore';
+import { audioGraph } from './audio/audioGraph';
+import { useHotkeys } from './hooks/useHotkeys';
+import type { ExportOptions, ExportProgress, UpdateInfo, UpdateProgress, VideoFile } from '../shared/types';
+import type { ExportResult } from './components/ExportModal';
+import { inferGameFromName } from './lib/format';
+
+const SPEED_PRESETS = [0.1, 0.25, 0.5, 1, 1.5, 2];
+
+export function App(): JSX.Element {
+  const videoRef = React.useRef<HTMLVideoElement | null>(null);
+  const playerContainerRef = React.useRef<HTMLDivElement | null>(null);
+  const [scanning, setScanning] = React.useState(false);
+  const store = useAppStore();
+  const {
+    clips,
+    filterQuery,
+    filterChip,
+    selectedClipId,
+    probed,
+    thumbnails,
+    extracted,
+    player,
+    tracks,
+    mixerView,
+    masterDb,
+    config,
+    settingsOpen,
+    exportOpen,
+    updateOpen,
+    updateInfo
+  } = store;
+
+  const [exportProgress, setExportProgress] = React.useState<ExportProgress | null>(null);
+  const [updateProgress, setUpdateProgress] = React.useState<UpdateProgress | null>(null);
+  const [updateDownloaded, setUpdateDownloaded] = React.useState(false);
+
+  // ────────────────────────────────────────────────────────────
+  // Boot: load config, library, register listeners
+  // ────────────────────────────────────────────────────────────
+  React.useEffect(() => {
+    let mounted = true;
+    void (async () => {
+      const cfg = await window.electronAPI.configGet();
+      if (!mounted) return;
+      store.setConfig(cfg);
+      const lib = await window.electronAPI.libraryScan();
+      if (!mounted) return;
+      store.setClips(lib);
+    })();
+
+    const offCfg = window.electronAPI.onConfigChanged((cfg) => store.setConfig(cfg));
+    const offUpdate = window.electronAPI.onUpdateAvailable((info) => {
+      store.setUpdateInfo({ available: info.available, remoteVersion: info.remoteVersion, downloaded: false });
+      store.setUpdateOpen(true);
+    });
+    const offUpdateProgress = window.electronAPI.onUpdateProgress((p) => {
+      setUpdateProgress(p);
+      if (p.progress >= 100) setUpdateDownloaded(true);
+    });
+    const offExport = window.electronAPI.onExportProgress((p) => setExportProgress(p));
+    const offSettings = window.electronAPI.onOpenSettings(() => store.setSettingsOpen(true));
+
+    return () => {
+      mounted = false;
+      offCfg();
+      offUpdate();
+      offUpdateProgress();
+      offExport();
+      offSettings();
+      audioGraph.dispose();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // ────────────────────────────────────────────────────────────
+  // Selected clip → probe + thumbnails + extract tracks (parallel)
+  // ────────────────────────────────────────────────────────────
+  const selectedClip = React.useMemo<VideoFile | null>(
+    () => clips.find((c) => c.id === selectedClipId) ?? null,
+    [clips, selectedClipId]
+  );
+
+  React.useEffect(() => {
+    if (!selectedClip) return;
+    let cancelled = false;
+
+    void (async () => {
+      try {
+        const [probeRes, thumbsRes, extractedRes, persisted] = await Promise.all([
+          window.electronAPI.ffmpegProbe(selectedClip.path),
+          window.electronAPI.ffmpegThumbnails(selectedClip.path, 24).catch(() => null),
+          window.electronAPI.ffmpegExtractTracks(selectedClip.path).catch(() => []),
+          window.electronAPI.clipMetaGet(selectedClip.id).catch(() => null)
+        ]);
+        if (cancelled) return;
+        store.setProbed(probeRes);
+        store.setThumbnails(thumbsRes);
+        store.setExtracted(extractedRes);
+        store.hydrateTracksFromExtracted(extractedRes, persisted);
+
+        if (videoRef.current) audioGraph.attachVideo(videoRef.current);
+        await audioGraph.loadTracks(extractedRes);
+        if (cancelled) return;
+
+        const v = videoRef.current;
+        if (v && persisted?.lastPosition && persisted.lastPosition < probeRes.duration - 0.5) {
+          v.currentTime = persisted.lastPosition;
+          audioGraph.seek(persisted.lastPosition);
+        }
+      } catch (err) {
+        console.error('[clip-load] failed:', err);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedClip?.id]);
+
+  // ────────────────────────────────────────────────────────────
+  // Apply mixer state to audio graph whenever it changes
+  // ────────────────────────────────────────────────────────────
+  React.useEffect(() => {
+    for (const t of tracks) {
+      audioGraph.setLevel(t.index, t.level);
+      audioGraph.setMuted(t.index, t.muted);
+      audioGraph.setSolo(t.index, t.solo);
+    }
+  }, [tracks]);
+
+  React.useEffect(() => {
+    audioGraph.setMasterDb(masterDb);
+  }, [masterDb]);
+
+  // ────────────────────────────────────────────────────────────
+  // Sync animation: pump video.currentTime → store, drift-correct, peak-meter
+  // ────────────────────────────────────────────────────────────
+  React.useEffect(() => {
+    let raf = 0;
+    const tick = () => {
+      const v = videoRef.current;
+      if (v) {
+        const t = v.currentTime;
+        if (Math.abs(t - useAppStore.getState().player.currentTime) > 1 / 120) {
+          useAppStore.setState({ player: { ...useAppStore.getState().player, currentTime: t } });
+        }
+        if (!v.paused) audioGraph.correctDrift();
+
+        const trackList = useAppStore.getState().tracks;
+        for (const tr of trackList) {
+          const db = audioGraph.peakDb(tr.index);
+          if (Math.abs(db - tr.peakDb) > 1) useAppStore.getState().setTrackPeakDb(tr.index, db);
+        }
+
+        // Loop range enforcement
+        const { inPoint, outPoint, looping, playing } = useAppStore.getState().player;
+        if (looping && playing && inPoint != null && outPoint != null && t >= outPoint - 0.02) {
+          v.currentTime = inPoint;
+          audioGraph.seek(inPoint);
+        }
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, []);
+
+  // ────────────────────────────────────────────────────────────
+  // Video element listeners
+  // ────────────────────────────────────────────────────────────
+  React.useEffect(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    const onPlay = () => {
+      useAppStore.setState({ player: { ...useAppStore.getState().player, playing: true } });
+      void audioGraph.play();
+    };
+    const onPause = () => {
+      useAppStore.setState({ player: { ...useAppStore.getState().player, playing: false } });
+      audioGraph.pause();
+    };
+    const onSeeking = () => {
+      audioGraph.seek(v.currentTime);
+    };
+    const onLoadedMeta = () => {
+      useAppStore.setState({ player: { ...useAppStore.getState().player, duration: v.duration || 0 } });
+      v.playbackRate = useAppStore.getState().player.speed;
+      audioGraph.setRate(v.playbackRate);
+    };
+    const onRateChange = () => {
+      audioGraph.setRate(v.playbackRate);
+    };
+    v.addEventListener('play', onPlay);
+    v.addEventListener('pause', onPause);
+    v.addEventListener('seeking', onSeeking);
+    v.addEventListener('loadedmetadata', onLoadedMeta);
+    v.addEventListener('ratechange', onRateChange);
+    return () => {
+      v.removeEventListener('play', onPlay);
+      v.removeEventListener('pause', onPause);
+      v.removeEventListener('seeking', onSeeking);
+      v.removeEventListener('loadedmetadata', onLoadedMeta);
+      v.removeEventListener('ratechange', onRateChange);
+    };
+  }, [selectedClipId]);
+
+  // ────────────────────────────────────────────────────────────
+  // Persist metadata (mix levels, in/out, last position) on changes (debounced)
+  // ────────────────────────────────────────────────────────────
+  React.useEffect(() => {
+    if (!selectedClip) return;
+    const id = window.setTimeout(() => {
+      void window.electronAPI.clipMetaSave({
+        clipId: selectedClip.id,
+        tags: selectedClip.tags,
+        game: selectedClip.game ?? inferGameFromName(selectedClip.name),
+        favorite: false,
+        lastPosition: player.currentTime,
+        inPoint: player.inPoint ?? undefined,
+        outPoint: player.outPoint ?? undefined,
+        trackLevels: tracks.map((t) => ({ index: t.index, level: t.level, muted: t.muted }))
+      });
+    }, 500);
+    return () => window.clearTimeout(id);
+  }, [selectedClip, player.inPoint, player.outPoint, tracks, player.currentTime]);
+
+  // ────────────────────────────────────────────────────────────
+  // Player actions
+  // ────────────────────────────────────────────────────────────
+  const onPlay = React.useCallback(() => {
+    void videoRef.current?.play();
+  }, []);
+  const onPause = React.useCallback(() => {
+    videoRef.current?.pause();
+  }, []);
+  const onSeek = React.useCallback((t: number) => {
+    if (!videoRef.current) return;
+    videoRef.current.currentTime = Math.max(0, Math.min(videoRef.current.duration || 0, t));
+    audioGraph.seek(videoRef.current.currentTime);
+  }, []);
+  const onSetSpeed = React.useCallback((s: number) => {
+    if (!videoRef.current) return;
+    videoRef.current.playbackRate = s;
+    useAppStore.getState().setSpeed(s);
+  }, []);
+  const onStepForward = React.useCallback(() => {
+    if (!videoRef.current) return;
+    const fps = useAppStore.getState().probed?.fps || 60;
+    videoRef.current.pause();
+    videoRef.current.currentTime = Math.min(videoRef.current.duration || 0, videoRef.current.currentTime + 1 / fps);
+    audioGraph.seek(videoRef.current.currentTime);
+  }, []);
+  const onStepBack = React.useCallback(() => {
+    if (!videoRef.current) return;
+    const fps = useAppStore.getState().probed?.fps || 60;
+    videoRef.current.pause();
+    videoRef.current.currentTime = Math.max(0, videoRef.current.currentTime - 1 / fps);
+    audioGraph.seek(videoRef.current.currentTime);
+  }, []);
+  const onToggleLoop = React.useCallback(() => useAppStore.getState().toggleLoop(), []);
+  const onSetIn = React.useCallback(() => {
+    if (videoRef.current) useAppStore.getState().setInPoint(videoRef.current.currentTime);
+  }, []);
+  const onSetOut = React.useCallback(() => {
+    if (videoRef.current) useAppStore.getState().setOutPoint(videoRef.current.currentTime);
+  }, []);
+  const onClearMarks = React.useCallback(() => {
+    useAppStore.getState().setInPoint(null);
+    useAppStore.getState().setOutPoint(null);
+  }, []);
+  const onAddTag = React.useCallback(() => {
+    if (!selectedClip) return;
+    void window.electronAPI.tagsOpenSidecar(selectedClip.path);
+  }, [selectedClip]);
+  const onToggleWindowFullscreen = React.useCallback(() => window.electronAPI.windowToggleFullscreen(), []);
+  const onTogglePlayerFullscreen = React.useCallback(() => {
+    const el = playerContainerRef.current;
+    if (!el) return;
+    if (document.fullscreenElement === el) {
+      void document.exitFullscreen();
+    } else {
+      void el.requestFullscreen().catch((err) => {
+        console.error('[fullscreen] requestFullscreen failed:', err);
+      });
+    }
+  }, []);
+
+  const onRescan = React.useCallback(async () => {
+    setScanning(true);
+    try {
+      const lib = await window.electronAPI.libraryScan();
+      store.setClips(lib);
+    } finally {
+      setScanning(false);
+    }
+  }, [store]);
+
+  // ────────────────────────────────────────────────────────────
+  // Hotkeys
+  // ────────────────────────────────────────────────────────────
+  useHotkeys([
+    {
+      combo: 'Space',
+      handler: () => {
+        if (!videoRef.current) return;
+        if (videoRef.current.paused) void videoRef.current.play();
+        else videoRef.current.pause();
+      }
+    },
+    { combo: 'KeyJ', handler: () => onSetSpeed(Math.max(0.1, useAppStore.getState().player.speed / 2)) },
+    { combo: 'KeyK', handler: onPause },
+    { combo: 'KeyL', handler: () => onSetSpeed(Math.min(2, useAppStore.getState().player.speed * 2)) },
+    { combo: 'Comma', handler: onStepBack },
+    { combo: 'Period', handler: onStepForward },
+    { combo: 'KeyI', handler: onSetIn },
+    { combo: 'KeyO', handler: onSetOut },
+    { combo: 'KeyF', handler: onTogglePlayerFullscreen },
+    ...SPEED_PRESETS.map((s, i) => ({ combo: `Digit${i + 1}`, handler: () => onSetSpeed(s) })),
+    {
+      combo: 'KeyK',
+      withMeta: true,
+      handler: () => document.getElementById('library-search')?.focus()
+    },
+    {
+      combo: 'KeyF',
+      withMeta: true,
+      handler: () => document.getElementById('library-search')?.focus()
+    },
+    {
+      combo: 'Escape',
+      handler: () => window.electronAPI.windowHide()
+    }
+  ]);
+
+  // ────────────────────────────────────────────────────────────
+  // Modals: settings + export + update
+  // ────────────────────────────────────────────────────────────
+  const onSaveSettings = async (partial: Parameters<typeof window.electronAPI.configSave>[0]) => {
+    const next = await window.electronAPI.configSave(partial);
+    store.setConfig(next);
+    const lib = await window.electronAPI.libraryScan();
+    store.setClips(lib);
+  };
+
+  const onExport = async (opts: ExportOptions): Promise<ExportResult> => {
+    setExportProgress({ stage: 'Starting…', progress: 0 });
+    try {
+      const result = await window.electronAPI.ffmpegExport(opts);
+      if (!result.success) {
+        setExportProgress({ stage: `Failed: ${result.error ?? 'unknown'}`, progress: 0 });
+        return result;
+      }
+      setExportProgress({ stage: 'Done', progress: 100 });
+      return result;
+    } catch (err) {
+      const error = (err as Error).message;
+      setExportProgress({ stage: `Failed: ${error}`, progress: 0 });
+      return { success: false, error };
+    }
+  };
+
+  const onCheckUpdate = async () => {
+    const info = await window.electronAPI.updateCheck();
+    store.setUpdateInfo({ available: info.available, remoteVersion: info.remoteVersion, downloaded: false });
+    store.setUpdateOpen(true);
+    if (info.available) {
+      const proxy: UpdateInfo = info;
+      // also reflect in UI immediately
+      store.setUpdateInfo({ available: true, remoteVersion: proxy.remoteVersion, downloaded: false });
+    }
+  };
+
+  // ────────────────────────────────────────────────────────────
+  // Render
+  // ────────────────────────────────────────────────────────────
+  if (!config) {
+    return (
+      <div style={{ height: '100%', display: 'grid', placeItems: 'center', color: 'rgba(255,255,255,0.4)', fontSize: 12 }}>
+        Loading…
+      </div>
+    );
+  }
+
+  const intensity = config.glassIntensity;
+  const density = config.density;
+  const pad = density === 'compact' ? 14 : 22;
+  const gap = density === 'compact' ? 10 : 14;
+  const cols = density === 'compact' ? '240px 1fr 280px' : '280px 1fr 320px';
+  const chromeHeight = density === 'compact' ? 32 : 38;
+
+  const progressFraction = player.duration > 0 ? player.currentTime / player.duration : 0;
+
+  return (
+    <div
+      style={{
+        position: 'relative',
+        width: '100%',
+        height: '100%',
+        overflow: 'hidden',
+        background: '#000',
+        fontFamily: '"Inter Tight", Inter, system-ui, -apple-system, sans-serif',
+        color: 'rgba(255,255,255,0.92)'
+      }}
+    >
+      <Wallpaper />
+      <WindowChrome
+        density={density}
+        title="ClipsOverlay"
+        onClose={() => window.electronAPI.windowHide()}
+        onMinimize={() => window.electronAPI.windowMinimize()}
+        onFullscreen={onToggleWindowFullscreen}
+        onQuit={() => window.electronAPI.windowQuit()}
+        onOpenSettings={() => store.setSettingsOpen(true)}
+      />
+
+      <div
+        style={{
+          position: 'absolute',
+          top: chromeHeight,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          padding: pad,
+          display: 'grid',
+          gridTemplateColumns: cols,
+          gap
+        }}
+      >
+        <LibraryCard
+          intensity={intensity}
+          clips={clips}
+          filterQuery={filterQuery}
+          filterChip={filterChip}
+          selectedClipId={selectedClipId}
+          videosFolder={config.videosFolder}
+          scanning={scanning}
+          onSelect={(id) => store.selectClip(id)}
+          onSetFilterQuery={store.setFilterQuery}
+          onSetFilterChip={store.setFilterChip}
+          onRevealInFinder={(p) => window.electronAPI.libraryRevealInFinder(p)}
+          onRescan={onRescan}
+        />
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap, minHeight: 0 }}>
+          <PlayerCard
+            intensity={intensity}
+            videoRef={videoRef}
+            containerRef={playerContainerRef}
+            clip={selectedClip}
+            probed={probed}
+            thumbnails={thumbnails}
+            playing={player.playing}
+            currentTime={player.currentTime}
+            duration={player.duration}
+            speed={player.speed}
+            inPoint={player.inPoint}
+            outPoint={player.outPoint}
+            looping={player.looping}
+            onPlay={onPlay}
+            onPause={onPause}
+            onSeek={onSeek}
+            onSetSpeed={onSetSpeed}
+            onStepForward={onStepForward}
+            onStepBack={onStepBack}
+            onToggleLoop={onToggleLoop}
+            onSetIn={onSetIn}
+            onSetOut={onSetOut}
+            onClearMarks={onClearMarks}
+            onAddTag={onAddTag}
+            onExport={() => store.setExportOpen(true)}
+            onToggleFullscreen={onTogglePlayerFullscreen}
+          />
+        </div>
+
+        <MixerCard
+          intensity={intensity}
+          tracks={tracks}
+          view={mixerView}
+          masterDb={masterDb}
+          progress={progressFraction}
+          onSetView={store.setMixerView}
+          onSetLevel={store.setTrackLevel}
+          onToggleMute={store.toggleTrackMute}
+          onToggleSolo={store.toggleTrackSolo}
+        />
+      </div>
+
+      <SettingsModal
+        open={settingsOpen}
+        initial={config}
+        onClose={() => store.setSettingsOpen(false)}
+        onSave={onSaveSettings}
+      />
+
+      <ExportModal
+        open={exportOpen}
+        clipPath={selectedClip?.path ?? ''}
+        defaultFilename={selectedClip ? `${selectedClip.name.replace(/\.[^.]+$/, '')}-clip` : 'clip'}
+        inSeconds={player.inPoint ?? 0}
+        outSeconds={player.outPoint ?? player.duration}
+        tracks={tracks}
+        onClose={() => {
+          store.setExportOpen(false);
+          setExportProgress(null);
+        }}
+        onExport={onExport}
+        onPickDirectory={(defaultPath) => window.electronAPI.dialogPickDirectory(defaultPath)}
+        onRevealInFinder={(p) => window.electronAPI.libraryRevealInFinder(p)}
+        progress={exportProgress}
+      />
+
+      <UpdateModal
+        open={updateOpen}
+        info={
+          updateInfo.available
+            ? { available: true, currentVersion: '', remoteVersion: updateInfo.remoteVersion }
+            : null
+        }
+        progress={updateProgress}
+        downloaded={updateDownloaded}
+        onClose={() => {
+          store.setUpdateOpen(false);
+          setUpdateProgress(null);
+        }}
+        onCheck={onCheckUpdate}
+        onDownload={() => window.electronAPI.updateDownload()}
+        onInstall={() => window.electronAPI.updateInstall()}
+      />
+    </div>
+  );
+}

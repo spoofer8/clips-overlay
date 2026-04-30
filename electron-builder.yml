@@ -1,0 +1,57 @@
+appId: com.clipsoverlay.app
+productName: ClipsOverlay
+copyright: Copyright © 2026 umair
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/**/*
+  - package.json
+  - "!**/*.map"
+  - "!node_modules/**/*.{md,markdown,txt,html}"
+  - "!**/{.DS_Store,.git,.gitignore,.gitattributes}"
+extraResources:
+  - from: config.ini
+    to: config.ini
+  - from: build/tray-icon.png
+    to: tray-icon.png
+  - from: build/tray-iconTemplate.png
+    to: tray-iconTemplate.png
+  - from: build/tray-iconTemplate@2x.png
+    to: tray-iconTemplate@2x.png
+asarUnpack:
+  - "**/node_modules/ffmpeg-static/**/*"
+  - "**/node_modules/ffprobe-static/**/*"
+publish:
+  provider: github
+  owner: spoofer8
+  repo: clips-overlay
+  releaseType: release
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  artifactName: ClipsOverlay-Setup-${version}-${arch}.${ext}
+nsis:
+  oneClick: false
+  perMachine: false
+  allowElevation: true
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: ClipsOverlay
+  deleteAppDataOnUninstall: false
+  runAfterFinish: false
+mac:
+  target:
+    - target: dmg
+      arch: [x64, arm64]
+  category: public.app-category.video
+  hardenedRuntime: false
+  gatekeeperAssess: false
+  identity: null
+dmg:
+  artifactName: ClipsOverlay-${version}-${arch}.${ext}
+linux:
+  target: AppImage
+  category: AudioVideo

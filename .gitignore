@@ -1,0 +1,46 @@
+# Dependencies
+node_modules/
+.claude/
+.claude-flow/
+.swarm/
+.mcp.json
+
+# Build output
+dist/
+release/
+out/
+dev-dist/
+
+# Logs
+*.log
+npm-debug.log*
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Environment
+.env
+.env.local
+config.local.ini
+
+# Videos folder (user content)
+videos/
+
+# Local databases / state
+ruvector.db
+*.sqlite
+*.sqlite-journal
+
+# Design source bundle (regenerated as needed)
+ClipsOverlay.zip
+
+# Legacy uploader binaries (removed from project)
+u2c.exe
+u2c.py

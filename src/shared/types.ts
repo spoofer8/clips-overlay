@@ -1,0 +1,105 @@
+// Shared types used by both main and renderer processes.
+
+export type Density = 'comfy' | 'compact';
+
+export interface AppConfig {
+  hotkey: string;
+  videosFolder: string;
+  glassIntensity: number; // 0.3 – 1.6
+  density: Density;
+  autoUpdate: boolean;
+  alwaysOnTop: boolean;
+}
+
+export interface VideoFile {
+  id: string; // stable hash of path
+  name: string;
+  path: string;
+  size: number;
+  modified: string; // ISO date
+  duration?: number; // seconds, populated after probe
+  width?: number;
+  height?: number;
+  fps?: number;
+  game?: string;
+  tags: string[];
+}
+
+export interface ProbedStream {
+  index: number;
+  codec: string;
+  channels: number;
+  sampleRate?: number;
+  language?: string;
+  title?: string;
+}
+
+export interface ProbedClip {
+  duration: number;
+  width: number;
+  height: number;
+  fps: number;
+  videoCodec: string;
+  audioStreams: ProbedStream[];
+}
+
+export interface ExtractedTrack {
+  index: number;
+  wavPath: string;
+  peaksPath: string;
+  peaks: number[];
+  channels: number;
+  codec: string;
+  language?: string;
+  title?: string;
+}
+
+export interface ThumbnailStrip {
+  count: number;
+  paths: string[]; // file:// paths
+}
+
+export type AudioCodec = 'mp3' | 'wav' | 'flac' | 'aac';
+
+export interface ExportOptions {
+  clipPath: string;
+  outputPath: string;
+  inSeconds: number;
+  outSeconds: number;
+  trackGains: { index: number; gain: number; muted: boolean }[];
+  videoCodec: 'copy' | 'h264' | 'h265';
+  crf: number;
+  audioOnly?: {
+    trackIndex: number;
+    codec: AudioCodec;
+  };
+}
+
+export interface ExportProgress {
+  stage: string;
+  progress: number; // 0..100
+}
+
+export interface UpdateInfo {
+  available: boolean;
+  currentVersion: string;
+  remoteVersion?: string;
+  releaseNotes?: string;
+}
+
+export interface UpdateProgress {
+  stage: string;
+  progress: number; // 0..100
+  speedBps?: number;
+}
+
+export interface ClipMetaPersistent {
+  clipId: string;
+  tags: string[];
+  game?: string;
+  favorite: boolean;
+  lastPosition: number;
+  inPoint?: number;
+  outPoint?: number;
+  trackLevels: { index: number; level: number; muted: boolean }[];
+}
