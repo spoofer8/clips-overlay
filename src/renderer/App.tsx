@@ -91,6 +91,8 @@ export function App(): JSX.Element {
   );
 
   React.useEffect(() => {
+    // Stop the previous clip's audio now, not when this clip's tracks are ready.
+    audioGraph.unload();
     if (!selectedClip) return;
     let cancelled = false;
 

@@ -69,6 +69,8 @@ export class AudioGraph {
       });
     }
     this.recomputeGains();
+    // The video's play event may have fired while these were still loading, so start them now.
+    if (this.videoEl && !this.videoEl.paused) void this.play();
   }
 
   public unload(): void {
