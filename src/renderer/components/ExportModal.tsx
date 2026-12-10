@@ -1,6 +1,6 @@
 import React from 'react';
 import { CheckCircle2, FolderOpen, X } from 'lucide-react';
-import type { AudioCodec, ExportOptions, ExportProgress } from '../../shared/types';
+import type { AudioCodec, ExportOptions, ExportProgress, FireshareUploadResult } from '../../shared/types';
 import type { UiTrack } from '../store/appStore';
 
 export interface ExportResult {
@@ -18,6 +18,8 @@ interface Props {
   tracks: UiTrack[];
   onClose: () => void;
   onExport: (opts: ExportOptions) => Promise<ExportResult>;
+  onUpload: (opts: ExportOptions) => Promise<FireshareUploadResult>;
+  onOpenLink: (url: string) => void;
   onPickDirectory: (defaultPath: string) => Promise<string | null>;
   onRevealInFinder: (filePath: string) => void;
   progress: ExportProgress | null;
@@ -34,11 +36,15 @@ export function ExportModal({
   tracks,
   onClose,
   onExport,
+  onUpload,
+  onOpenLink,
   onPickDirectory,
   onRevealInFinder,
   progress
 }: Props): JSX.Element | null {
   const [filename, setFilename] = React.useState(defaultFilename);
+  const [uploading, setUploading] = React.useState(false);
+  const [uploadResult, setUploadResult] = React.useState<FireshareUploadResult | null>(null);
   const [exportDir, setExportDir] = React.useState('');
   const [mode, setMode] = React.useState<Mode>('video');
   const [codec, setCodec] = React.useState<'copy' | 'h264' | 'h265'>('h264');
@@ -81,6 +87,32 @@ export function ExportModal({
     if (dir) setExportDir(dir);
   };
 
+  // Muted tracks are silent; trims limit each track to its own part of the range.
+  const mixForExport = () =>
+    tracks.map((t) => ({
+      index: t.index,
+      gain: t.muted ? 0 : t.level,
+      muted: t.muted,
+      trimIn: t.trimIn ?? undefined,
+      trimOut: t.trimOut ?? undefined
+    }));
+
+  const uploadClip = async () => {
+    setUploading(true);
+    setUploadResult(null);
+    const result = await onUpload({
+      clipPath,
+      outputPath: '', // the main process exports to a temporary file
+      inSeconds,
+      outSeconds,
+      videoCodec: codec,
+      crf,
+      trackGains: mixForExport()
+    });
+    setUploading(false);
+    setUploadResult(result);
+  };
+
   const submit = async () => {
     if (!exportDir) {
       await pickDirectory();
@@ -102,7 +134,7 @@ export function ExportModal({
       outSeconds,
       videoCodec: codec,
       crf,
-      trackGains: tracks.map((t) => ({ index: t.index, gain: t.muted ? 0 : t.level, muted: t.muted })),
+      trackGains: mixForExport(),
       audioOnly: audioOnly ? { tracks: selectedTracks, codec: audioCodec } : undefined
     });
     setRunning(false);
@@ -407,6 +439,29 @@ export function ExportModal({
                   ? `Export mix of ${audioTracks.length} tracks`
                   : 'Export'}
               </button>
+              {!audioOnly && (
+                <button
+                  onClick={uploadClip}
+                  disabled={running || uploading || trim <= 0}
+                  title="Muted tracks are left out. Uploads to your Fireshare server."
+                  style={primaryBtn(uploading)}
+                >
+                  {uploading ? 'Uploading…' : 'Upload to Fireshare'}
+                </button>
+              )}
+              {uploadResult && uploadResult.ok && (
+                <button onClick={() => onOpenLink(uploadResult.url)} style={cancelBtn()} title={uploadResult.url}>
+                  Open in Fireshare
+                </button>
+              )}
+              {uploadResult && uploadResult.ok && (
+                <button onClick={() => void navigator.clipboard.writeText(uploadResult.url)} style={cancelBtn()}>
+                  Copy link
+                </button>
+              )}
+              {uploadResult && !uploadResult.ok && (
+                <span style={{ fontSize: 12, color: 'rgba(255,190,190,0.9)' }}>{uploadResult.error}</span>
+              )}
             </div>
           </>
         )}

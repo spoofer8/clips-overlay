@@ -10,6 +10,7 @@ interface TrackNode {
   level: number;
   muted: boolean;
   solo: boolean;
+  active: boolean; // false outside the track's own trim
   buffer: Uint8Array<ArrayBuffer>;
   fftBuffer: Uint8Array<ArrayBuffer>;
 }
@@ -64,6 +65,7 @@ export class AudioGraph {
         level: 1,
         muted: false,
         solo: false,
+        active: true,
         buffer: new Uint8Array(new ArrayBuffer(analyser.fftSize)),
         fftBuffer: new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount))
       });
@@ -116,6 +118,14 @@ export class AudioGraph {
     this.recomputeGains();
   }
 
+  // Called every frame; only recomputes the gain when the track crosses its trim edge.
+  public setActive(index: number, active: boolean): void {
+    const t = this.tracks.get(index);
+    if (!t || t.active === active) return;
+    t.active = active;
+    this.recomputeGains();
+  }
+
   public setSolo(index: number, solo: boolean): void {
     const t = this.tracks.get(index);
     if (!t) return;
@@ -132,7 +142,7 @@ export class AudioGraph {
   private recomputeGains(): void {
     const anySolo = Array.from(this.tracks.values()).some((t) => t.solo);
     for (const t of this.tracks.values()) {
-      const audible = !t.muted && (!anySolo || t.solo);
+      const audible = !t.muted && t.active && (!anySolo || t.solo);
       const target = audible ? t.level : 0;
       if (this.ctx) {
         t.gain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.01);

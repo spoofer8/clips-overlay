@@ -9,6 +9,7 @@ import { ExportModal } from './components/ExportModal';
 import { UpdateModal } from './components/UpdateModal';
 import { useAppStore } from './store/appStore';
 import { audioGraph } from './audio/audioGraph';
+import { inTrackTrim } from './lib/trackTrim';
 import { useHotkeys } from './hooks/useHotkeys';
 import type { ExportOptions, ExportProgress, UpdateInfo, UpdateProgress, VideoFile } from '../shared/types';
 import type { ExportResult } from './components/ExportModal';
@@ -161,6 +162,7 @@ export function App(): JSX.Element {
 
         const trackList = useAppStore.getState().tracks;
         for (const tr of trackList) {
+          audioGraph.setActive(tr.index, inTrackTrim(tr, t));
           const db = audioGraph.peakDb(tr.index);
           if (Math.abs(db - tr.peakDb) > 1) useAppStore.getState().setTrackPeakDb(tr.index, db);
         }
@@ -238,7 +240,14 @@ export function App(): JSX.Element {
         lastPosition: player.currentTime,
         inPoint: player.inPoint ?? undefined,
         outPoint: player.outPoint ?? undefined,
-        trackLevels: tracks.map((t) => ({ index: t.index, level: t.level, muted: t.muted, name: t.name }))
+        trackLevels: tracks.map((t) => ({
+          index: t.index,
+          level: t.level,
+          muted: t.muted,
+          name: t.name,
+          trimIn: t.trimIn ?? undefined,
+          trimOut: t.trimOut ?? undefined
+        }))
       });
     }, 500);
     return () => window.clearTimeout(id);
@@ -540,6 +549,8 @@ export function App(): JSX.Element {
           setExportProgress(null);
         }}
         onExport={onExport}
+        onUpload={(opts) => window.electronAPI.fireshareUpload(opts)}
+        onOpenLink={(url) => void window.electronAPI.openExternal(url)}
         onPickDirectory={(defaultPath) => window.electronAPI.dialogPickDirectory(defaultPath)}
         onRevealInFinder={(p) => window.electronAPI.libraryRevealInFinder(p)}
         progress={exportProgress}

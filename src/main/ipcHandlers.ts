@@ -9,6 +9,7 @@ import type { Updater } from './updater';
 import { probe, generateThumbnails } from './ffmpegService';
 import { extractTracks } from './audioService';
 import { exportRange, cancelExport } from './exportService';
+import { getSettings, saveSettings, uploadClip } from './fireshareService';
 import { hideOverlay } from './windowManager';
 import type { AppConfig, ClipMetaPersistent, ExportOptions, ExportProgress } from '../shared/types';
 
@@ -104,6 +105,16 @@ export function registerIpc(deps: Deps): void {
     }
   });
   ipcMain.handle(IPC.ffmpegExportCancel, () => cancelExport());
+
+  // Fireshare upload. The token never leaves the main process.
+  ipcMain.handle(IPC.fireshareSettingsGet, () => getSettings());
+  ipcMain.handle(IPC.fireshareSettingsSave, (_e, url: string, token: string | null) =>
+    saveSettings(String(url), token === null ? null : String(token))
+  );
+  ipcMain.handle(IPC.fireshareUpload, (_e, opts: ExportOptions) => uploadClip(opts));
+  ipcMain.handle(IPC.openExternal, (_e, url: string) => {
+    if (typeof url === 'string' && /^https:\/\//.test(url)) void shell.openExternal(url);
+  });
 
   // Updater
   ipcMain.handle(IPC.updateCheck, () => updater.check(true));
