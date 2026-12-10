@@ -31,6 +31,12 @@ export const IPC = {
   ffmpegExport: 'ffmpeg:export',
   ffmpegExportCancel: 'ffmpeg:exportCancel',
 
+  // Fireshare upload
+  fireshareSettingsGet: 'fireshare:settingsGet',
+  fireshareSettingsSave: 'fireshare:settingsSave',
+  fireshareUpload: 'fireshare:upload',
+  openExternal: 'shell:openExternal',
+
   // Updater
   updateCheck: 'update:check',
   updateDownload: 'update:download',

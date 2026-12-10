@@ -6,6 +6,8 @@ import type {
   ExportOptions,
   ExportProgress,
   ExtractedTrack,
+  FireshareSettings,
+  FireshareUploadResult,
   ProbedClip,
   ThumbnailStrip,
   UpdateInfo,
@@ -45,6 +47,13 @@ const api = {
   ffmpegExport: (opts: ExportOptions): Promise<{ success: boolean; outputPaths?: string[]; error?: string }> =>
     ipcRenderer.invoke(IPC.ffmpegExport, opts),
   ffmpegExportCancel: (): Promise<void> => ipcRenderer.invoke(IPC.ffmpegExportCancel),
+
+  fireshareSettingsGet: (): Promise<FireshareSettings> => ipcRenderer.invoke(IPC.fireshareSettingsGet),
+  fireshareSettingsSave: (url: string, token: string | null): Promise<FireshareSettings> =>
+    ipcRenderer.invoke(IPC.fireshareSettingsSave, url, token),
+  fireshareUpload: (opts: ExportOptions): Promise<FireshareUploadResult> =>
+    ipcRenderer.invoke(IPC.fireshareUpload, opts),
+  openExternal: (url: string): Promise<void> => ipcRenderer.invoke(IPC.openExternal, url),
 
   updateCheck: (): Promise<UpdateInfo> => ipcRenderer.invoke(IPC.updateCheck),
   updateDownload: (): Promise<void> => ipcRenderer.invoke(IPC.updateDownload),

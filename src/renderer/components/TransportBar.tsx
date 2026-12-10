@@ -1,4 +1,5 @@
 import React from 'react';
+import { TrackLanes } from './TrackLanes';
 import {
   ChevronFirst,
   ChevronLast,
@@ -41,7 +42,10 @@ interface Props {
   onExport: () => void;
 }
 
-type DragKind = 'in' | 'out' | 'playhead';
+// 'press': the mouse is down on the empty timeline. It becomes 'select' once it moves a few
+// pixels; a press with no movement is a click, which scrubs.
+type DragKind = 'in' | 'out' | 'press' | 'select';
+const SELECT_THRESHOLD_PX = 4;
 
 export function TransportBar(props: Props): JSX.Element {
   const {
@@ -72,6 +76,7 @@ export function TransportBar(props: Props): JSX.Element {
 
   const trackRef = React.useRef<HTMLDivElement | null>(null);
   const [drag, setDrag] = React.useState<DragKind | null>(null);
+  const anchorRef = React.useRef<{ x: number; t: number } | null>(null);
 
   const fraction = duration > 0 ? Math.max(0, Math.min(1, currentTime / duration)) : 0;
   const inFrac = duration > 0 && inPoint != null ? Math.max(0, Math.min(1, inPoint / duration)) : null;
@@ -94,8 +99,19 @@ export function TransportBar(props: Props): JSX.Element {
     const onMove = (e: MouseEvent) => {
       const t = timeFromEvent(e);
       if (t == null) return;
-      if (drag === 'playhead') {
-        onSeek(t);
+      if (drag === 'press') {
+        const anchor = anchorRef.current;
+        if (!anchor || Math.abs(e.clientX - anchor.x) < SELECT_THRESHOLD_PX) return;
+        setDrag('select');
+      } else if (drag === 'select') {
+        const anchor = anchorRef.current;
+        if (!anchor) return;
+        const a = Math.min(anchor.t, t);
+        const b = Math.max(anchor.t, t);
+        if (b - a >= 0.05) {
+          onSetInAt(a);
+          onSetOutAt(b);
+        }
       } else if (drag === 'in') {
         const max = outPoint != null ? outPoint - 0.05 : duration;
         onSetInAt(Math.max(0, Math.min(t, max)));
@@ -130,18 +146,20 @@ export function TransportBar(props: Props): JSX.Element {
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 8 }}>
         <div style={tcStyle(0.85)}>{timecode(currentTime, fps || 60)}</div>
+        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
         <div
           ref={trackRef}
           onMouseDown={(e) => {
-            // Mousedown on the empty timeline scrubs the playhead. Drag-handle
-            // mousedowns stop propagation below, so they don't trigger this.
+            // Press on the empty timeline: a click scrubs, a drag selects (see onMove).
+            // Drag-handle mousedowns stop propagation, so they don't reach here.
             const t = timeFromEvent(e);
             if (t != null) {
+              anchorRef.current = { x: e.clientX, t };
               onSeek(t);
-              setDrag('playhead');
+              setDrag('press');
             }
           }}
-          style={{ flex: 1, position: 'relative', height: 24, display: 'flex', alignItems: 'center', cursor: 'pointer' }}
+          style={{ position: 'relative', height: 24, display: 'flex', alignItems: 'center', cursor: 'pointer' }}
         >
           <div
             style={{
@@ -255,6 +273,8 @@ export function TransportBar(props: Props): JSX.Element {
               pointerEvents: 'none'
             }}
           />
+        </div>
+        <TrackLanes duration={duration} />
         </div>
         <div style={{ ...tcStyle(0.55), textAlign: 'right' }}>
           {hasSelection

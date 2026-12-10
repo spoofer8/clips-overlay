@@ -66,7 +66,8 @@ export interface ExportOptions {
   outputPath: string; // single-file output path; for multi-track audio it is treated as a template (label suffix is inserted before the extension)
   inSeconds: number;
   outSeconds: number;
-  trackGains: { index: number; gain: number; muted: boolean }[];
+  // trimIn/trimOut: the part of the clip this track is heard in, in clip seconds (absent = whole clip)
+  trackGains: { index: number; gain: number; muted: boolean; trimIn?: number; trimOut?: number }[];
   videoCodec: 'copy' | 'h264' | 'h265';
   crf: number;
   audioOnly?: {
@@ -101,5 +102,12 @@ export interface ClipMetaPersistent {
   lastPosition: number;
   inPoint?: number;
   outPoint?: number;
-  trackLevels: { index: number; level: number; muted: boolean; name?: string }[];
+  trackLevels: { index: number; level: number; muted: boolean; name?: string; trimIn?: number; trimOut?: number }[];
 }
+
+export interface FireshareSettings {
+  url: string;
+  hasToken: boolean;
+}
+
+export type FireshareUploadResult = { ok: true; url: string } | { ok: false; error: string };

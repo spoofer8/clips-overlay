@@ -143,6 +143,8 @@ export function SettingsModal({ open, initial, onClose, onSave }: Props): JSX.El
           />
         </Field>
 
+        <FireshareFields />
+
         <Field label={`Glass intensity — ${glassIntensity.toFixed(2)}`} hint="Scales blur, saturation, and tint on every glass surface.">
           <input
             type="range"
@@ -229,6 +231,60 @@ export function SettingsModal({ open, initial, onClose, onSave }: Props): JSX.El
         </div>
       </div>
     </div>
+  );
+}
+
+// Saves on its own, so the token never goes through the general settings save.
+function FireshareFields(): JSX.Element {
+  const [url, setUrl] = React.useState('');
+  const [token, setToken] = React.useState('');
+  const [hasToken, setHasToken] = React.useState(false);
+  const [message, setMessage] = React.useState('');
+
+  React.useEffect(() => {
+    void window.electronAPI.fireshareSettingsGet().then((s) => {
+      setUrl(s.url);
+      setHasToken(s.hasToken);
+    });
+  }, []);
+
+  const save = async () => {
+    try {
+      const s = await window.electronAPI.fireshareSettingsSave(url, token.length > 0 ? token : null);
+      setUrl(s.url);
+      setHasToken(s.hasToken);
+      setToken('');
+      setMessage('Saved');
+    } catch (err) {
+      setMessage((err as Error).message);
+    }
+  };
+
+  return (
+    <Field
+      label="Fireshare"
+      hint="Your Fireshare address and an upload token: in Fireshare, open your account and create an upload token. The token is stored encrypted by the OS."
+    >
+      <input
+        value={url}
+        onChange={(e) => setUrl(e.target.value)}
+        style={inputStyle()}
+        placeholder="https://fireshare.lab.umair.cloud"
+      />
+      <input
+        type="password"
+        value={token}
+        onChange={(e) => setToken(e.target.value)}
+        style={{ ...inputStyle(), marginTop: 8 }}
+        placeholder={hasToken ? 'Token saved. Leave blank to keep it.' : 'Upload token'}
+      />
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 8 }}>
+        <button onClick={save} style={{ padding: '6px 12px', borderRadius: 8, cursor: 'pointer' }}>
+          Save Fireshare settings
+        </button>
+        {message && <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.6)' }}>{message}</span>}
+      </div>
+    </Field>
   );
 }
 

@@ -26,6 +26,9 @@ export interface UiTrack {
   color: string;
   wavPath: string;
   peaks: number[];
+  // The part of the clip this track is heard in (seconds); null means the whole clip.
+  trimIn: number | null;
+  trimOut: number | null;
 }
 
 export interface PlayerState {
@@ -83,6 +86,7 @@ export interface AppState {
   toggleLoop: () => void;
 
   setTrackLevel: (index: number, level: number) => void;
+  setTrackTrim: (index: number, trimIn: number | null, trimOut: number | null) => void;
   toggleTrackMute: (index: number) => void;
   toggleTrackSolo: (index: number) => void;
   setTrackPeakDb: (index: number, db: number) => void;
@@ -171,7 +175,9 @@ export const useAppStore = create<AppState>((set, get) => ({
         peakDb: -60,
         color: TRACK_PALETTE[i % TRACK_PALETTE.length],
         wavPath: t.wavPath,
-        peaks: t.peaks
+        peaks: t.peaks,
+        trimIn: saved?.trimIn ?? null,
+        trimOut: saved?.trimOut ?? null
       };
     });
     set({
@@ -195,6 +201,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({
       tracks: get().tracks.map((t) => (t.index === index ? { ...t, level: Math.max(0, Math.min(1, level)) } : t))
     }),
+  setTrackTrim: (index, trimIn, trimOut) =>
+    set({ tracks: get().tracks.map((t) => (t.index === index ? { ...t, trimIn, trimOut } : t)) }),
   toggleTrackMute: (index) =>
     set({ tracks: get().tracks.map((t) => (t.index === index ? { ...t, muted: !t.muted } : t)) }),
   toggleTrackSolo: (index) =>
