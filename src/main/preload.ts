@@ -6,6 +6,7 @@ import type {
   ExportOptions,
   ExportProgress,
   ExtractedTrack,
+  FireshareProgress,
   FireshareSettings,
   FireshareUploadResult,
   ProbedClip,
@@ -68,6 +69,11 @@ const api = {
     const handler = (_e: IpcRendererEvent, payload: UpdateProgress) => cb(payload);
     ipcRenderer.on(IPC.eventUpdateProgress, handler);
     return () => ipcRenderer.removeListener(IPC.eventUpdateProgress, handler);
+  },
+  onFireshareProgress: (cb: (p: FireshareProgress) => void) => {
+    const handler = (_e: IpcRendererEvent, payload: FireshareProgress) => cb(payload);
+    ipcRenderer.on(IPC.eventFireshareProgress, handler);
+    return () => ipcRenderer.removeListener(IPC.eventFireshareProgress, handler);
   },
   onUpdateAvailable: (cb: (info: UpdateInfo) => void) => {
     const handler = (_e: IpcRendererEvent, payload: UpdateInfo) => cb(payload);

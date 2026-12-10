@@ -111,7 +111,9 @@ export function registerIpc(deps: Deps): void {
   ipcMain.handle(IPC.fireshareSettingsSave, (_e, url: string, token: string | null) =>
     saveSettings(String(url), token === null ? null : String(token))
   );
-  ipcMain.handle(IPC.fireshareUpload, (_e, opts: ExportOptions) => uploadClip(opts));
+  ipcMain.handle(IPC.fireshareUpload, (e, opts: ExportOptions) =>
+    uploadClip(opts, (p) => e.sender.send(IPC.eventFireshareProgress, p))
+  );
   ipcMain.handle(IPC.openExternal, (_e, url: string) => {
     if (typeof url === 'string' && /^https:\/\//.test(url)) void shell.openExternal(url);
   });

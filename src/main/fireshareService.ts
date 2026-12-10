@@ -1,10 +1,16 @@
 import { app, safeStorage } from 'electron';
+import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
+import * as https from 'node:https';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { xxhash128 } from 'hash-wasm';
-import type { ExportOptions, FireshareSettings, FireshareUploadResult } from '../shared/types';
+import type { ExportOptions, FireshareProgress, FireshareSettings, FireshareUploadResult } from '../shared/types';
 import { exportRange } from './exportService';
+
+export const DEFAULT_FIRESHARE_URL = 'https://clips.umair.cloud';
+// The address earlier builds shipped with. Saved copies of it move to the default on read.
+const OLD_FIRESHARE_URL = 'https://fireshare.lab.umair.cloud';
 
 // Settings live in userData. The upload token is stored encrypted by the OS (safeStorage)
 // and is never returned to the renderer or written to a log.
@@ -12,6 +18,8 @@ interface Stored {
   url: string;
   token?: string; // base64 of safeStorage-encrypted bytes
 }
+
+export type ProgressReporter = (p: FireshareProgress) => void;
 
 const settingsFile = () => path.join(app.getPath('userData'), 'fireshare.json');
 
@@ -23,9 +31,17 @@ function readStored(): Stored {
   }
 }
 
+function effectiveUrl(s: Stored): string {
+  return s.url || DEFAULT_FIRESHARE_URL;
+}
+
 export function getSettings(): FireshareSettings {
   const s = readStored();
-  return { url: s.url, hasToken: !!s.token };
+  if (s.url === OLD_FIRESHARE_URL) {
+    s.url = DEFAULT_FIRESHARE_URL;
+    fs.writeFileSync(settingsFile(), JSON.stringify(s), { mode: 0o600 });
+  }
+  return { url: effectiveUrl(s), hasToken: !!s.token };
 }
 
 // token: null keeps the stored token; an empty string clears it.
@@ -35,7 +51,7 @@ export function saveSettings(url: string, token: string | null): FireshareSettin
     throw new Error('The Fireshare address must start with https://');
   }
   const s = readStored();
-  s.url = clean;
+  s.url = clean === DEFAULT_FIRESHARE_URL ? '' : clean;
   if (token !== null) {
     const t = token.trim();
     if (t) {
@@ -79,47 +95,126 @@ async function existsOnServer(base: string, token: string, id: string): Promise<
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+// Streams a multipart upload, so the bytes sent are known as they go. Resolves with the status.
+function postFile(
+  base: string,
+  token: string,
+  file: string,
+  title: string,
+  onBytes: (sent: number, total: number) => void
+): Promise<number> {
+  const boundary = `----clipsoverlay${crypto.randomBytes(12).toString('hex')}`;
+  const safeTitle = title.replace(/["\r\n]/g, '');
+  const head = Buffer.from(
+    `--${boundary}\r\nContent-Disposition: form-data; name="title"\r\n\r\n${safeTitle}\r\n` +
+      `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${safeTitle}.mp4"\r\n` +
+      'Content-Type: video/mp4\r\n\r\n'
+  );
+  const tail = Buffer.from(`\r\n--${boundary}--\r\n`);
+  const size = fs.statSync(file).size;
+  const total = head.length + size + tail.length;
+
+  return new Promise((resolve, reject) => {
+    const req = https.request(
+      `${base}/api/upload/token`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': `multipart/form-data; boundary=${boundary}`,
+          'Content-Length': total
+        }
+      },
+      (res) => {
+        res.resume();
+        res.on('end', () => resolve(res.statusCode ?? 0));
+      }
+    );
+    req.setTimeout(60 * 60 * 1000, () => req.destroy(new Error('The upload timed out')));
+    req.on('error', reject);
+
+    let sent = head.length;
+    req.write(head);
+    onBytes(sent, total);
+    const stream = fs.createReadStream(file);
+    stream.on('data', (chunk) => {
+      sent += chunk.length;
+      onBytes(sent, total);
+      if (!req.write(chunk)) {
+        stream.pause();
+        req.once('drain', () => stream.resume());
+      }
+    });
+    stream.on('error', (err) => req.destroy(err));
+    stream.on('end', () => {
+      sent += tail.length;
+      req.end(tail);
+      onBytes(sent, total);
+    });
+  });
+}
+
 // Exports the clip with the mixer's mutes and trims, uploads it with the user's token, and
-// returns the link once Fireshare has scanned it in.
-export async function uploadClip(opts: ExportOptions): Promise<FireshareUploadResult> {
-  const { url } = readStored();
-  if (!url) return { ok: false, error: 'Set your Fireshare address in Settings first' };
+// returns the link once Fireshare has scanned it in. Progress goes to `report`.
+export async function uploadClip(opts: ExportOptions, report: ProgressReporter): Promise<FireshareUploadResult> {
+  const s = readStored();
+  const url = effectiveUrl(s);
   let token: string;
   try {
     token = readToken();
   } catch (err) {
-    return { ok: false, error: (err as Error).message };
+    return fail(report, (err as Error).message);
   }
 
   const tmp = path.join(os.tmpdir(), `clips-overlay-${Date.now()}.mp4`);
+  let lastReport = 0;
+  const throttled = (p: FireshareProgress, force = false) => {
+    const now = Date.now();
+    if (!force && now - lastReport < 150) return;
+    lastReport = now;
+    report(p);
+  };
   try {
-    await exportRange({ ...opts, outputPath: tmp });
+    report({ stage: 'exporting', percent: 0 });
+    await exportRange({ ...opts, outputPath: tmp }, (p) => throttled({ stage: 'exporting', percent: Math.round(p.progress) }, p.progress >= 100));
     const id = await fireshareVideoId(tmp);
     const link = `${url}/watch/${id}`;
-    if (await existsOnServer(url, token, id)) return { ok: true, url: link };
+    if (await existsOnServer(url, token, id)) return done(report, link);
 
     const title = path.parse(opts.clipPath).name;
-    const form = new FormData();
-    form.append('file', await fs.openAsBlob(tmp), `${title}.mp4`);
-    form.append('title', title);
-    const resp = await fetch(`${url}/api/upload/token`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
-      body: form,
-      signal: AbortSignal.timeout(60 * 60 * 1000)
+    const size = fs.statSync(tmp).size;
+    report({ stage: 'uploading', percent: 0, sentBytes: 0, totalBytes: size });
+    const status = await postFile(url, token, tmp, title, (sent, total) => {
+      const bodyTotal = total;
+      throttled({
+        stage: 'uploading',
+        percent: Math.min(100, Math.round((sent / bodyTotal) * 100)),
+        sentBytes: sent,
+        totalBytes: bodyTotal
+      });
     });
-    if (resp.status !== 201 && resp.status !== 409) {
-      return { ok: false, error: `Upload failed (Fireshare answered ${resp.status})` };
-    }
+    if (status !== 201 && status !== 409) return fail(report, `Upload failed (Fireshare answered ${status})`);
+
     // The scan runs in the background; wait for the video to appear before showing the link.
-    for (let i = 0; i < 30; i++) {
-      if (await existsOnServer(url, token, id)) return { ok: true, url: link };
+    report({ stage: 'processing', percent: 100 });
+    for (let i = 0; i < 60; i++) {
+      if (await existsOnServer(url, token, id)) return done(report, link);
       await sleep(2000);
     }
-    return { ok: false, error: 'Uploaded, but Fireshare has not indexed the clip yet. Try the link again in a minute.' };
+    return fail(report, 'Uploaded, but Fireshare has not indexed the clip yet. Try the link again in a minute.');
   } catch (err) {
-    return { ok: false, error: (err as Error).message };
+    return fail(report, (err as Error).message);
   } finally {
     fs.rmSync(tmp, { force: true });
   }
+}
+
+function done(report: ProgressReporter, url: string): FireshareUploadResult {
+  report({ stage: 'done', percent: 100 });
+  return { ok: true, url };
+}
+
+function fail(report: ProgressReporter, error: string): FireshareUploadResult {
+  report({ stage: 'error', percent: 0, message: error });
+  return { ok: false, error };
 }

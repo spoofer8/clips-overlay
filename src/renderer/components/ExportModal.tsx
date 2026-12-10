@@ -1,6 +1,7 @@
 import React from 'react';
 import { CheckCircle2, FolderOpen, X } from 'lucide-react';
-import type { AudioCodec, ExportOptions, ExportProgress, FireshareUploadResult } from '../../shared/types';
+import type { AudioCodec, ExportOptions, ExportProgress, FireshareProgress, FireshareUploadResult } from '../../shared/types';
+import { ShareLinkDialog, UploadProgress } from './UploadStatus';
 import type { UiTrack } from '../store/appStore';
 
 export interface ExportResult {
@@ -45,6 +46,16 @@ export function ExportModal({
   const [filename, setFilename] = React.useState(defaultFilename);
   const [uploading, setUploading] = React.useState(false);
   const [uploadResult, setUploadResult] = React.useState<FireshareUploadResult | null>(null);
+  const [shareProgress, setShareProgress] = React.useState<FireshareProgress | null>(null);
+  const [linkDialogOpen, setLinkDialogOpen] = React.useState(false);
+
+  React.useEffect(() => {
+    if (!open) return;
+    const off = window.electronAPI.onFireshareProgress((p) => setShareProgress(p));
+    return () => {
+      off();
+    };
+  }, [open]);
   const [exportDir, setExportDir] = React.useState('');
   const [mode, setMode] = React.useState<Mode>('video');
   const [codec, setCodec] = React.useState<'copy' | 'h264' | 'h265'>('h264');
@@ -100,6 +111,8 @@ export function ExportModal({
   const uploadClip = async () => {
     setUploading(true);
     setUploadResult(null);
+    setShareProgress(null);
+    setLinkDialogOpen(false);
     const result = await onUpload({
       clipPath,
       outputPath: '', // the main process exports to a temporary file
@@ -111,6 +124,7 @@ export function ExportModal({
     });
     setUploading(false);
     setUploadResult(result);
+    setLinkDialogOpen(result.ok);
   };
 
   const submit = async () => {
@@ -449,23 +463,18 @@ export function ExportModal({
                   {uploading ? 'Uploading…' : 'Upload to Fireshare'}
                 </button>
               )}
-              {uploadResult && uploadResult.ok && (
-                <button onClick={() => onOpenLink(uploadResult.url)} style={cancelBtn()} title={uploadResult.url}>
-                  Open in Fireshare
-                </button>
-              )}
-              {uploadResult && uploadResult.ok && (
-                <button onClick={() => void navigator.clipboard.writeText(uploadResult.url)} style={cancelBtn()}>
-                  Copy link
-                </button>
-              )}
-              {uploadResult && !uploadResult.ok && (
-                <span style={{ fontSize: 12, color: 'rgba(255,190,190,0.9)' }}>{uploadResult.error}</span>
-              )}
             </div>
+            <UploadProgress progress={shareProgress} />
           </>
         )}
       </div>
+      {linkDialogOpen && uploadResult?.ok && (
+        <ShareLinkDialog
+          url={uploadResult.url}
+          onOpen={onOpenLink}
+          onClose={() => setLinkDialogOpen(false)}
+        />
+      )}
     </div>
   );
 }

@@ -51,7 +51,7 @@ export class Updater {
     this.checking = true;
     try {
       if (!app.isPackaged) {
-        return { available: false, currentVersion: app.getVersion() };
+        return { available: false, currentVersion: app.getVersion(), error: 'Updates are checked in the installed app only' };
       }
       const result = await autoUpdater.checkForUpdates();
       if (!result || !result.updateInfo) {
@@ -66,6 +66,7 @@ export class Updater {
         releaseNotes: typeof result.updateInfo.releaseNotes === 'string' ? result.updateInfo.releaseNotes : undefined
       };
     } catch (err) {
+      const message = (err as Error).message;
       if (!silent) {
         const w = this.windowGetter();
         if (w) {
@@ -77,7 +78,7 @@ export class Updater {
           });
         }
       }
-      return { available: false, currentVersion: app.getVersion() };
+      return { available: false, currentVersion: app.getVersion(), error: message };
     } finally {
       this.checking = false;
     }

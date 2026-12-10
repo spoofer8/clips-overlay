@@ -86,6 +86,7 @@ export interface UpdateInfo {
   currentVersion: string;
   remoteVersion?: string;
   releaseNotes?: string;
+  error?: string;
 }
 
 export interface UpdateProgress {
@@ -108,6 +109,15 @@ export interface ClipMetaPersistent {
 export interface FireshareSettings {
   url: string;
   hasToken: boolean;
+}
+
+// Progress of an upload to Fireshare, from the export through to the link being ready.
+export interface FireshareProgress {
+  stage: 'exporting' | 'uploading' | 'processing' | 'done' | 'error';
+  percent: number;
+  sentBytes?: number;
+  totalBytes?: number;
+  message?: string;
 }
 
 export type FireshareUploadResult = { ok: true; url: string } | { ok: false; error: string };

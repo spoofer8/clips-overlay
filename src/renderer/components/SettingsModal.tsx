@@ -143,6 +143,8 @@ export function SettingsModal({ open, initial, onClose, onSave }: Props): JSX.El
           />
         </Field>
 
+        <UpdateCheck />
+
         <FireshareFields />
 
         <Field label={`Glass intensity — ${glassIntensity.toFixed(2)}`} hint="Scales blur, saturation, and tint on every glass surface.">
@@ -234,6 +236,88 @@ export function SettingsModal({ open, initial, onClose, onSave }: Props): JSX.El
   );
 }
 
+type UpdatePhase = 'idle' | 'checking' | 'downloading' | 'ready' | 'uptodate' | 'error';
+
+// Checks for a new version on demand and shows each step: checking, up to date, downloading
+// with a percentage, restart to install, or the error.
+function UpdateCheck(): JSX.Element {
+  const [phase, setPhase] = React.useState<UpdatePhase>('idle');
+  const [version, setVersion] = React.useState('');
+  const [current, setCurrent] = React.useState('');
+  const [percent, setPercent] = React.useState(0);
+  const [message, setMessage] = React.useState('');
+  const phaseRef = React.useRef(phase);
+  phaseRef.current = phase;
+
+  React.useEffect(() => {
+    const off = window.electronAPI.onUpdateProgress((p) => {
+      if (phaseRef.current === 'downloading') setPercent(Math.round(p.progress));
+    });
+    return () => {
+      off();
+    };
+  }, []);
+
+  const check = async () => {
+    setPhase('checking');
+    setMessage('');
+    try {
+      const info = await window.electronAPI.updateCheck();
+      setCurrent(info.currentVersion);
+      if (info.error) {
+        setMessage(info.error);
+        setPhase('error');
+        return;
+      }
+      if (!info.available) {
+        setPhase('uptodate');
+        return;
+      }
+      setVersion(info.remoteVersion ?? '');
+      setPercent(0);
+      setPhase('downloading');
+      await window.electronAPI.updateDownload();
+      setPhase('ready');
+    } catch (err) {
+      setMessage((err as Error).message);
+      setPhase('error');
+    }
+  };
+
+  const bar = (value: number) => (
+    <div style={{ height: 6, borderRadius: 3, background: 'rgba(255,255,255,0.12)', marginTop: 6, overflow: 'hidden' }}>
+      <div style={{ height: '100%', width: `${value}%`, background: 'rgba(255,255,255,0.7)', transition: 'width 150ms linear' }} />
+    </div>
+  );
+
+  let body: JSX.Element;
+  if (phase === 'checking') body = <div>Checking for updates…</div>;
+  else if (phase === 'uptodate') body = <div>You’re up to date (v{current}).</div>;
+  else if (phase === 'downloading') body = <div>Downloading update {version}… {percent}%{bar(percent)}</div>;
+  else if (phase === 'ready')
+    body = (
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+        <span>Update {version} is ready.</span>
+        <button onClick={() => void window.electronAPI.updateInstall()} style={{ padding: '6px 12px', borderRadius: 8, cursor: 'pointer' }}>
+          Restart to install
+        </button>
+      </div>
+    );
+  else if (phase === 'error') body = <div style={{ color: 'rgba(255,190,190,0.95)' }}>Update check failed: {message}</div>;
+  else body = <div style={{ color: 'rgba(255,255,255,0.5)' }}>Version {current || '—'}</div>;
+
+  return (
+    <Field label="Updates" hint="ClipsOverlay checks for new versions when it starts; this checks now.">
+      {body}
+      {phase !== 'checking' && phase !== 'downloading' && phase !== 'ready' && (
+        <button onClick={() => void check()} style={{ padding: '6px 12px', borderRadius: 8, cursor: 'pointer', marginTop: 8 }}>
+          Check for updates
+        </button>
+      )}
+    </Field>
+  );
+}
+
 // Saves on its own, so the token never goes through the general settings save.
 function FireshareFields(): JSX.Element {
   const [url, setUrl] = React.useState('');
@@ -269,7 +353,7 @@ function FireshareFields(): JSX.Element {
         value={url}
         onChange={(e) => setUrl(e.target.value)}
         style={inputStyle()}
-        placeholder="https://fireshare.lab.umair.cloud"
+        placeholder="https://clips.umair.cloud"
       />
       <input
         type="password"

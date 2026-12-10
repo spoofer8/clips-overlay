@@ -45,6 +45,7 @@ export const IPC = {
   // Events (main → renderer)
   eventExportProgress: 'event:exportProgress',
   eventUpdateProgress: 'event:updateProgress',
+  eventFireshareProgress: 'event:fireshareProgress',
   eventUpdateAvailable: 'event:updateAvailable',
   eventConfigChanged: 'event:configChanged',
   eventOpenSettings: 'event:openSettings'
