@@ -1,6 +1,6 @@
 {
   "name": "clips-overlay",
-  "version": "3.2.0",
+  "version": "3.3.0",
   "description": "Floating-glass clip review overlay with multi-track audio mixing, frame-stepping, trim, and ffmpeg export",
   "main": "dist/main/main/index.js",
   "author": "umair",
@@ -8,7 +8,7 @@
   "private": true,
   "repository": {
     "type": "git",
-    "url": "https://github.com/umair/clips-overlay.git"
+    "url": "https://github.com/spoofer8/clips-overlay-releases.git"
   },
   "scripts": {
     "build:main": "tsc -p tsconfig.main.json",
