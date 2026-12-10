@@ -23,7 +23,7 @@ asarUnpack:
 publish:
   provider: github
   owner: spoofer8
-  repo: clips-overlay
+  repo: clips-overlay-releases
   releaseType: release
 win:
   target:
