@@ -5,6 +5,7 @@ import type {
   ClipMetaPersistent,
   ExportOptions,
   ExportProgress,
+  AudioProgress,
   ExtractedTrack,
   FireshareProgress,
   FireshareSettings,
@@ -56,6 +57,7 @@ const api = {
     ipcRenderer.invoke(IPC.fireshareUpload, clipId, opts),
   openExternal: (url: string): Promise<void> => ipcRenderer.invoke(IPC.openExternal, url),
 
+  appVersion: (): Promise<string> => ipcRenderer.invoke(IPC.appVersion),
   updateCheck: (): Promise<UpdateInfo> => ipcRenderer.invoke(IPC.updateCheck),
   updateDownload: (): Promise<void> => ipcRenderer.invoke(IPC.updateDownload),
   updateInstall: (): Promise<void> => ipcRenderer.invoke(IPC.updateInstall),
@@ -69,6 +71,11 @@ const api = {
     const handler = (_e: IpcRendererEvent, payload: UpdateProgress) => cb(payload);
     ipcRenderer.on(IPC.eventUpdateProgress, handler);
     return () => ipcRenderer.removeListener(IPC.eventUpdateProgress, handler);
+  },
+  onAudioProgress: (cb: (p: AudioProgress) => void) => {
+    const handler = (_e: IpcRendererEvent, payload: AudioProgress) => cb(payload);
+    ipcRenderer.on(IPC.eventAudioProgress, handler);
+    return () => ipcRenderer.removeListener(IPC.eventAudioProgress, handler);
   },
   onFireshareProgress: (cb: (p: FireshareProgress) => void) => {
     const handler = (_e: IpcRendererEvent, payload: FireshareProgress) => cb(payload);

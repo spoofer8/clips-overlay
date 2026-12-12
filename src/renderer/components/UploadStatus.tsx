@@ -16,21 +16,18 @@ export function UploadProgress({ progress }: { progress: FireshareProgress | nul
   else if (stage === 'done') label = 'Done';
   else label = message ? `Upload failed: ${message}` : 'Upload failed';
 
-  const barColor = stage === 'error' ? 'rgba(255,140,140,0.85)' : 'rgba(255,255,255,0.7)';
   const indeterminate = stage === 'processing';
   return (
-    <div style={{ marginTop: 10 }}>
-      <div style={{ fontSize: 12, color: stage === 'error' ? 'rgba(255,190,190,0.95)' : 'rgba(255,255,255,0.75)' }}>{label}</div>
+    <div style={{ marginTop: 12 }}>
+      <div style={{ fontSize: 11, color: stage === 'error' ? 'rgba(255,190,190,0.95)' : 'rgba(255,255,255,0.65)', marginBottom: 4 }}>{label}</div>
       {stage !== 'done' && stage !== 'error' && (
-        <div style={{ height: 6, borderRadius: 3, background: 'rgba(255,255,255,0.12)', marginTop: 6, overflow: 'hidden' }}>
+        <div className="progress-track">
           <div
             role="progressbar"
             aria-valuenow={indeterminate ? undefined : percent}
+            className="progress-fill"
             style={{
-              height: '100%',
               width: indeterminate ? '35%' : `${percent}%`,
-              background: barColor,
-              transition: 'width 150ms linear',
               animation: indeterminate ? 'upload-indeterminate 1.2s ease-in-out infinite' : undefined,
             }}
           />
@@ -63,71 +60,54 @@ export function ShareLinkDialog({
   return createPortal(
     <div
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 10000,
-        background: 'rgba(0,0,0,0.45)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: 16,
-      }}
+      style={{ position: 'fixed', inset: 0, zIndex: 10000, background: 'rgba(0,0,0,0.55)', display: 'grid', placeItems: 'center' }}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Uploaded to Fireshare"
         style={{
-          width: 'min(520px, 100%)',
-          background: '#0b1d33',
-          border: '1px solid rgba(255,255,255,0.14)',
-          borderRadius: 14,
-          padding: 20,
-          color: '#fff',
-          boxShadow: '0 20px 60px rgba(0,0,0,0.5)',
+          width: 480,
+          maxWidth: '90vw',
+          background: 'rgba(20, 20, 30, 0.92)',
+          backdropFilter: 'blur(40px) saturate(1.6)',
+          WebkitBackdropFilter: 'blur(40px) saturate(1.6)',
+          border: '1px solid rgba(255,255,255,0.12)',
+          borderRadius: 18,
+          boxShadow: '0 30px 60px -20px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.08)',
+          padding: 24,
+          color: 'rgba(255,255,255,0.92)',
         }}
       >
-        <div style={{ fontSize: 16, fontWeight: 600, marginBottom: 8 }}>Uploaded to Fireshare</div>
+        <div style={{ fontSize: 16, fontWeight: 600, letterSpacing: '-0.01em', marginBottom: 14 }}>Uploaded to Fireshare</div>
         <div
           style={{
-            fontFamily: 'monospace',
+            fontFamily: '"JetBrains Mono", monospace',
             fontSize: 12,
             wordBreak: 'break-all',
             background: 'rgba(255,255,255,0.06)',
+            border: '1px solid rgba(255,255,255,0.08)',
             borderRadius: 8,
-            padding: '8px 10px',
+            padding: '8px 12px',
             userSelect: 'text',
           }}
         >
           {url}
         </div>
-        <div style={{ display: 'flex', gap: 8, marginTop: 16, justifyContent: 'flex-end', alignItems: 'center' }}>
-          {copied && <span style={{ fontSize: 12, color: 'rgba(255,255,255,0.6)', marginRight: 'auto' }}>Copied</span>}
-          <button onClick={() => { void navigator.clipboard.writeText(url); setCopied(true); }} style={btn()}>
+        <div style={{ display: 'flex', gap: 10, marginTop: 18, justifyContent: 'flex-end', alignItems: 'center' }}>
+          {copied && <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.6)', marginRight: 'auto' }}>Copied</span>}
+          <button className="btn" onClick={onClose}>
+            Close
+          </button>
+          <button className="btn" onClick={() => { void navigator.clipboard.writeText(url); setCopied(true); }}>
             Copy link
           </button>
-          <button onClick={() => onOpen(url)} style={btn(true)}>
+          <button className="btn btn-primary" onClick={() => onOpen(url)}>
             Open in Fireshare
-          </button>
-          <button onClick={onClose} style={btn()}>
-            Close
           </button>
         </div>
       </div>
     </div>,
     document.body,
   );
-}
-
-function btn(primary = false): React.CSSProperties {
-  return {
-    padding: '7px 14px',
-    borderRadius: 8,
-    border: '1px solid rgba(255,255,255,0.16)',
-    background: primary ? 'rgba(38,132,255,0.85)' : 'rgba(255,255,255,0.06)',
-    color: '#fff',
-    fontSize: 13,
-    cursor: 'pointer',
-  };
 }

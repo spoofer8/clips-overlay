@@ -16,12 +16,27 @@ interface TrackNode {
 }
 
 const DRIFT_THRESHOLD = 0.08; // seconds
+const LOAD_TIMEOUT_MS = 10_000;
+
+// Resolves once the element has data to play, or has failed or been emptied (so a wait never outlives it).
+function canPlay(audio: HTMLAudioElement): Promise<void> {
+  if (audio.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) return Promise.resolve();
+  return new Promise((resolve) => {
+    const events = ['loadeddata', 'error', 'emptied'] as const;
+    const done = () => {
+      events.forEach((e) => audio.removeEventListener(e, done));
+      resolve();
+    };
+    events.forEach((e) => audio.addEventListener(e, done));
+  });
+}
 
 export class AudioGraph {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private tracks = new Map<number, TrackNode>();
   private videoEl: HTMLVideoElement | null = null;
+  private generation = 0; // bumped on every unload, so a slow load can tell it was replaced
 
   public attachVideo(el: HTMLVideoElement | null): void {
     this.videoEl = el;
@@ -34,6 +49,7 @@ export class AudioGraph {
 
   public async loadTracks(extracted: ExtractedTrack[]): Promise<void> {
     this.unload();
+    const generation = this.generation;
     if (extracted.length === 0) return;
     if (!this.ctx) {
       this.ctx = new AudioContext();
@@ -71,11 +87,18 @@ export class AudioGraph {
       });
     }
     this.recomputeGains();
+    // Wait until every track can actually play, so "loaded" means audible. Capped, so one bad file never hangs the load.
+    await Promise.race([
+      Promise.all([...this.tracks.values()].map((t) => canPlay(t.audio))),
+      new Promise<void>((resolve) => setTimeout(resolve, LOAD_TIMEOUT_MS))
+    ]);
+    if (generation !== this.generation) return; // another clip was selected while these loaded
     // The video's play event may have fired while these were still loading, so start them now.
     if (this.videoEl && !this.videoEl.paused) void this.play();
   }
 
   public unload(): void {
+    this.generation++;
     for (const t of this.tracks.values()) {
       try {
         t.audio.pause();

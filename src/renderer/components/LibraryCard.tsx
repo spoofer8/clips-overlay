@@ -1,5 +1,5 @@
 import React from 'react';
-import { Folder, RefreshCw, Search } from 'lucide-react';
+import { CloudUpload, Folder, RefreshCw, Search } from 'lucide-react';
 import { Glass } from './Glass';
 import type { VideoFile } from '../../shared/types';
 import { fileSize, isToday, shortDuration } from '../lib/format';
@@ -17,6 +17,7 @@ interface Props {
   onSetFilterChip: (c: string) => void;
   onRevealInFinder: (path: string) => void;
   onRescan: () => void;
+  onShowUploaded: (url: string) => void;
 }
 
 const DEFAULT_CHIPS = ['All', 'Today', 'Tagged'];
@@ -34,7 +35,8 @@ export function LibraryCard(props: Props): JSX.Element {
     onSetFilterQuery,
     onSetFilterChip,
     onRevealInFinder,
-    onRescan
+    onRescan,
+    onShowUploaded
   } = props;
 
   const games = React.useMemo(() => {
@@ -240,18 +242,27 @@ export function LibraryCard(props: Props): JSX.Element {
                   >
                     {c.name.replace(/\.(mp4|mkv|avi|mov|webm|flv|wmv|m4v)$/i, '').replace('Replay ', '')}
                   </div>
-                  {typeof c.duration === 'number' && c.duration > 0 && (
-                    <div
-                      style={{
-                        fontSize: 10,
-                        fontFamily: '"JetBrains Mono", monospace',
-                        color: 'rgba(255,255,255,0.55)',
-                        marginLeft: 8
-                      }}
-                    >
-                      {shortDuration(c.duration)}
-                    </div>
-                  )}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginLeft: 8, flexShrink: 0 }}>
+                    {c.fireshareUrl && (
+                      <button
+                        className="icon-btn"
+                        title="Uploaded to Fireshare. Click for the link."
+                        aria-label="Uploaded to Fireshare"
+                        style={{ width: 20, height: 20, borderRadius: 6, background: 'transparent' }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onShowUploaded(c.fireshareUrl as string);
+                        }}
+                      >
+                        <CloudUpload size={13} />
+                      </button>
+                    )}
+                    {typeof c.duration === 'number' && c.duration > 0 && (
+                      <div style={{ fontSize: 10, fontFamily: '"JetBrains Mono", monospace', color: 'rgba(255,255,255,0.55)' }}>
+                        {shortDuration(c.duration)}
+                      </div>
+                    )}
+                  </div>
                 </div>
                 <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.45)', marginTop: 3, display: 'flex', gap: 8 }}>
                   <span>{c.game ?? 'Unknown'}</span>

@@ -23,6 +23,7 @@ export interface VideoFile {
   fps?: number;
   game?: string;
   tags: string[];
+  fireshareUrl?: string; // set once the clip has been uploaded to Fireshare
 }
 
 export interface ProbedStream {
@@ -110,6 +111,12 @@ export interface ClipMetaPersistent {
 export interface FireshareSettings {
   url: string;
   hasToken: boolean;
+}
+
+// Progress of extracting a clip's audio tracks, for the clip at clipPath.
+export interface AudioProgress {
+  clipPath: string;
+  percent: number;
 }
 
 // Progress of an upload to Fireshare, from the export through to the link being ready.

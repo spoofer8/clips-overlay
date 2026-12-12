@@ -89,6 +89,47 @@ input[type='range']::-webkit-slider-thumb {
   color: #000;
 }
 
+/* Text buttons: one look for every dialog (Save / Cancel are the reference). */
+.btn {
+  padding: 10px 16px;
+  border-radius: 10px;
+  border: none;
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 120ms ease, opacity 120ms ease;
+}
+.btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.12);
+}
+.btn-primary {
+  background: #fff;
+  color: #000;
+  font-weight: 600;
+}
+.btn-primary:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.85);
+}
+.btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* A thin progress bar: the same in every dialog and on the player. */
+.progress-track {
+  height: 4px;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 99px;
+  overflow: hidden;
+}
+.progress-fill {
+  height: 100%;
+  background: #fff;
+  transition: width 120ms linear;
+}
+
 .text-eyebrow {
   font-size: 11px;
   letter-spacing: 0.18em;

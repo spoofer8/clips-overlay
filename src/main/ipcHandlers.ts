@@ -53,7 +53,9 @@ export function registerIpc(deps: Deps): void {
   });
 
   // Library
-  ipcMain.handle(IPC.libraryScan, () => scanner.scan());
+  // Each clip carries its Fireshare link, so the library can show what is already uploaded.
+  const scanWithLinks = () => scanner.scan().map((clip) => ({ ...clip, fireshareUrl: db.get(clip.id)?.fireshareUrl }));
+  ipcMain.handle(IPC.libraryScan, () => scanWithLinks());
   ipcMain.handle(IPC.libraryRevealInFinder, async (_e, filePath: string) => {
     if (typeof filePath === 'string') shell.showItemInFolder(filePath);
   });
@@ -93,7 +95,11 @@ export function registerIpc(deps: Deps): void {
   ipcMain.handle(IPC.ffmpegThumbnails, (_e, clipPath: string, count?: number) =>
     generateThumbnails(clipPath, typeof count === 'number' && count > 0 ? count : 24)
   );
-  ipcMain.handle(IPC.ffmpegExtractTracks, (_e, clipPath: string) => extractTracks(clipPath));
+  ipcMain.handle(IPC.ffmpegExtractTracks, (e, clipPath: string) =>
+    extractTracks(clipPath, (percent) => {
+      if (!e.sender.isDestroyed()) e.sender.send(IPC.eventAudioProgress, { clipPath, percent });
+    })
+  );
   ipcMain.handle(IPC.ffmpegExport, async (_e, opts: ExportOptions) => {
     try {
       const outputs = await exportRange(opts, (p: ExportProgress) => {
@@ -126,6 +132,7 @@ export function registerIpc(deps: Deps): void {
   });
 
   // Updater
+  ipcMain.handle(IPC.appVersion, () => app.getVersion());
   ipcMain.handle(IPC.updateCheck, () => updater.check(true));
   ipcMain.handle(IPC.updateDownload, () => updater.download());
   ipcMain.handle(IPC.updateInstall, () => updater.installAndRestart());

@@ -71,23 +71,23 @@ export function UpdateModal({ open, info, progress, downloaded, onClose, onCheck
             <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.6)', marginBottom: 4 }}>
               {progress.stage} — {progress.progress}%
             </div>
-            <div style={{ height: 4, background: 'rgba(255,255,255,0.08)', borderRadius: 99, overflow: 'hidden' }}>
-              <div style={{ height: '100%', width: `${progress.progress}%`, background: '#fff' }} />
+            <div className="progress-track">
+              <div className="progress-fill" style={{ width: `${progress.progress}%` }} />
             </div>
           </div>
         )}
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 18 }}>
-          <button onClick={onCheck} style={ghostBtn()}>
+          <button className="btn" onClick={onCheck}>
             Check now
           </button>
           {available && !downloaded && (
-            <button onClick={onDownload} style={primaryBtn()}>
+            <button className="btn btn-primary" onClick={onDownload}>
               Download update
             </button>
           )}
           {available && downloaded && (
-            <button onClick={onInstall} style={primaryBtn()}>
+            <button className="btn btn-primary" onClick={onInstall}>
               Install & restart
             </button>
           )}
@@ -111,29 +111,5 @@ function shell(): React.CSSProperties {
     borderRadius: 18,
     padding: 24,
     boxShadow: '0 30px 60px -20px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.08)'
-  };
-}
-function primaryBtn(): React.CSSProperties {
-  return {
-    padding: '10px 16px',
-    borderRadius: 10,
-    background: '#fff',
-    color: '#000',
-    fontSize: 12,
-    fontWeight: 600,
-    border: 'none',
-    cursor: 'pointer'
-  };
-}
-function ghostBtn(): React.CSSProperties {
-  return {
-    padding: '10px 16px',
-    borderRadius: 10,
-    background: 'rgba(255,255,255,0.06)',
-    color: 'rgba(255,255,255,0.85)',
-    fontSize: 12,
-    fontWeight: 500,
-    border: 'none',
-    cursor: 'pointer'
   };
 }

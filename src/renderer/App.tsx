@@ -44,7 +44,7 @@ export function App(): JSX.Element {
 
   const [readyClip, setReadyClip] = React.useState<string | null>(null);
   const [loadFailed, setLoadFailed] = React.useState<string | null>(null);
-  const [uploadedLinks, setUploadedLinks] = React.useState<Record<string, string>>({});
+  const [audioProgress, setAudioProgress] = React.useState<number | null>(null);
   const [shareLink, setShareLink] = React.useState<string | null>(null);
   const [exportProgress, setExportProgress] = React.useState<ExportProgress | null>(null);
   const [updateProgress, setUpdateProgress] = React.useState<UpdateProgress | null>(null);
@@ -74,6 +74,9 @@ export function App(): JSX.Element {
       if (p.progress >= 100) setUpdateDownloaded(true);
     });
     const offExport = window.electronAPI.onExportProgress((p) => setExportProgress(p));
+    const offAudio = window.electronAPI.onAudioProgress((p) => {
+      if (p.clipPath === loadingClipPath.current) setAudioProgress(p.percent);
+    });
     const offSettings = window.electronAPI.onOpenSettings(() => store.setSettingsOpen(true));
 
     return () => {
@@ -82,6 +85,7 @@ export function App(): JSX.Element {
       offUpdate();
       offUpdateProgress();
       offExport();
+      offAudio();
       offSettings();
       audioGraph.dispose();
     };
@@ -97,25 +101,23 @@ export function App(): JSX.Element {
   );
 
   const editsReady = selectedClip !== null && readyClip === selectedClip.id;
+  // The clip whose audio is loading, so late progress from a clip you've left is ignored.
+  const loadingClipPath = React.useRef<string | null>(null);
 
   React.useEffect(() => {
     setReadyClip(null);
     setLoadFailed(null);
     // Stop the previous clip's audio now, not when this clip's tracks are ready.
     audioGraph.unload();
+    loadingClipPath.current = selectedClip?.path ?? null;
+    setAudioProgress(selectedClip ? 0 : null);
     if (!selectedClip) return;
     let cancelled = false;
 
     void window.electronAPI.ffmpegThumbnails(selectedClip.path, 24).then((thumbs) => {
       if (!cancelled) store.setThumbnails(thumbs);
     }).catch(() => {});
-    const metadata = window.electronAPI.clipMetaGet(selectedClip.id).then((meta) => {
-      if (!cancelled && meta?.fireshareUrl) {
-        const url = meta.fireshareUrl;
-        setUploadedLinks((links) => links[selectedClip.id] ? links : { ...links, [selectedClip.id]: url });
-      }
-      return meta;
-    });
+    const metadata = window.electronAPI.clipMetaGet(selectedClip.id);
     void (async () => {
       try {
         const [probeRes, extractedRes, persisted] = await Promise.all([
@@ -133,6 +135,7 @@ export function App(): JSX.Element {
         if (videoRef.current) audioGraph.attachVideo(videoRef.current);
         await audioGraph.loadTracks(extractedRes);
         if (cancelled) return;
+        setAudioProgress(null);
 
         const v = videoRef.current;
         if (v && persisted?.lastPosition && persisted.lastPosition < probeRes.duration - 0.5) {
@@ -140,7 +143,10 @@ export function App(): JSX.Element {
           audioGraph.seek(persisted.lastPosition);
         }
       } catch (err) {
-        if (!cancelled) setLoadFailed(selectedClip.id);
+        if (!cancelled) {
+          setLoadFailed(selectedClip.id);
+          setAudioProgress(null);
+        }
         console.error('[clip-load] failed:', err);
       }
     })();
@@ -501,6 +507,7 @@ export function App(): JSX.Element {
           onSetFilterChip={store.setFilterChip}
           onRevealInFinder={(p) => window.electronAPI.libraryRevealInFinder(p)}
           onRescan={onRescan}
+          onShowUploaded={setShareLink}
         />
 
         <div style={{ display: 'flex', flexDirection: 'column', gap, minHeight: 0 }}>
@@ -509,7 +516,8 @@ export function App(): JSX.Element {
             videoRef={videoRef}
             containerRef={playerContainerRef}
             clip={selectedClip}
-            uploadedUrl={selectedClip ? uploadedLinks[selectedClip.id] : undefined}
+            uploadedUrl={selectedClip?.fireshareUrl}
+            audioProgress={audioProgress}
             onShowUploaded={setShareLink}
             probed={probed}
             thumbnails={thumbnails}
@@ -577,7 +585,7 @@ export function App(): JSX.Element {
           if (!selectedClip || !editsReady) return { ok: false, error: 'The clip’s edits have not loaded.' };
           const clipId = selectedClip.id;
           const result = await window.electronAPI.fireshareUpload(clipId, opts);
-          if (result.ok) setUploadedLinks((links) => ({ ...links, [clipId]: result.url }));
+          if (result.ok) store.setClips(useAppStore.getState().clips.map((c) => (c.id === clipId ? { ...c, fireshareUrl: result.url } : c)));
           return result;
         }}
         onOpenLink={(url) => void window.electronAPI.openExternal(url)}

@@ -442,17 +442,27 @@ export function ExportModal({
             )}
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
-              <button onClick={onClose} disabled={running} style={cancelBtn()}>
+              <button className="btn" onClick={onClose} disabled={running}>
                 Cancel
               </button>
+              {!audioOnly && (
+                <button
+                  className="btn"
+                  onClick={uploadClip}
+                  disabled={running || uploading || !editsReady || trim <= 0}
+                  title="Muted tracks are left out. Uploads to your Fireshare server."
+                >
+                  {uploading ? 'Uploading…' : 'Upload to Fireshare'}
+                </button>
+              )}
               <button
+                className="btn btn-primary"
                 onClick={submit}
                 disabled={
                   running || uploading || !editsReady ||
                   trim <= 0 ||
                   (audioOnly && (tracks.length === 0 || audioTracks.length === 0))
                 }
-                style={primaryBtn(running)}
               >
                 {running
                   ? 'Encoding…'
@@ -460,16 +470,6 @@ export function ExportModal({
                   ? `Export mix of ${audioTracks.length} tracks`
                   : 'Export'}
               </button>
-              {!audioOnly && (
-                <button
-                  onClick={uploadClip}
-                  disabled={running || uploading || !editsReady || trim <= 0}
-                  title="Muted tracks are left out. Uploads to your Fireshare server."
-                  style={primaryBtn(uploading)}
-                >
-                  {uploading ? 'Uploading…' : 'Upload to Fireshare'}
-                </button>
-              )}
             </div>
             {!editsReady && <p role="status">{loadFailed ? 'Could not load the clip’s audio edits. Reselect the clip to retry.' : 'Loading clip edits…'}</p>}
             <UploadProgress progress={shareProgress} />
@@ -548,10 +548,10 @@ function CompletedPanel({
       </div>
 
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
-        <button onClick={() => onRevealInFinder(first)} style={cancelBtn()}>
+        <button className="btn" onClick={() => onRevealInFinder(first)}>
           {multi ? 'Show folder' : 'Show in Finder'}
         </button>
-        <button onClick={onClose} style={primaryBtn(false)}>
+        <button className="btn btn-primary" onClick={onClose}>
           Done
         </button>
       </div>
@@ -659,32 +659,5 @@ function trackRow(active: boolean, running: boolean): React.CSSProperties {
     borderRadius: 10,
     cursor: running ? 'not-allowed' : 'pointer',
     color: 'rgba(255,255,255,0.85)'
-  };
-}
-
-function cancelBtn(): React.CSSProperties {
-  return {
-    padding: '10px 16px',
-    borderRadius: 10,
-    background: 'rgba(255,255,255,0.06)',
-    color: 'rgba(255,255,255,0.75)',
-    fontSize: 12,
-    fontWeight: 500,
-    border: 'none',
-    cursor: 'pointer'
-  };
-}
-
-function primaryBtn(running: boolean): React.CSSProperties {
-  return {
-    padding: '10px 18px',
-    borderRadius: 10,
-    background: '#fff',
-    color: '#000',
-    fontSize: 12,
-    fontWeight: 600,
-    border: 'none',
-    cursor: running ? 'not-allowed' : 'pointer',
-    opacity: running ? 0.6 : 1
   };
 }

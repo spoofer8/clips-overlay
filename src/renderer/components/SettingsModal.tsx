@@ -18,6 +18,11 @@ export function SettingsModal({ open, initial, onClose, onSave }: Props): JSX.El
   const [alwaysOnTop, setAlwaysOnTop] = React.useState(initial.alwaysOnTop);
   const [saving, setSaving] = React.useState(false);
   const [hotkeyCapture, setHotkeyCapture] = React.useState(false);
+  const [shareUrl, setShareUrl] = React.useState('');
+  const [shareToken, setShareToken] = React.useState('');
+  const [hasShareToken, setHasShareToken] = React.useState(false);
+  const [shareLoaded, setShareLoaded] = React.useState(false);
+  const [error, setError] = React.useState('');
 
   React.useEffect(() => {
     if (!open) return;
@@ -27,6 +32,14 @@ export function SettingsModal({ open, initial, onClose, onSave }: Props): JSX.El
     setDensity(initial.density);
     setAutoUpdate(initial.autoUpdate);
     setAlwaysOnTop(initial.alwaysOnTop);
+    setShareToken('');
+    setError('');
+    setShareLoaded(false);
+    void window.electronAPI.fireshareSettingsGet().then((s) => {
+      setShareUrl(s.url);
+      setHasShareToken(s.hasToken);
+      setShareLoaded(true);
+    });
   }, [open, initial]);
 
   React.useEffect(() => {
@@ -61,9 +74,14 @@ export function SettingsModal({ open, initial, onClose, onSave }: Props): JSX.El
 
   const submit = async () => {
     setSaving(true);
+    setError('');
     try {
+      // The token goes through its own channel to the main process, never through the general settings.
+      if (shareLoaded) await window.electronAPI.fireshareSettingsSave(shareUrl, shareToken.length > 0 ? shareToken : null);
       await onSave({ hotkey, videosFolder, glassIntensity, density, autoUpdate, alwaysOnTop });
       onClose();
+    } catch (err) {
+      setError((err as Error).message);
     } finally {
       setSaving(false);
     }
@@ -116,19 +134,7 @@ export function SettingsModal({ open, initial, onClose, onSave }: Props): JSX.El
               style={inputStyle()}
               placeholder="CommandOrControl+Shift+V"
             />
-            <button
-              onClick={() => setHotkeyCapture(true)}
-              style={{
-                padding: '8px 12px',
-                borderRadius: 8,
-                background: hotkeyCapture ? '#fff' : 'rgba(255,255,255,0.08)',
-                color: hotkeyCapture ? '#000' : 'rgba(255,255,255,0.85)',
-                fontSize: 12,
-                fontWeight: 600,
-                border: 'none',
-                cursor: 'pointer'
-              }}
-            >
+            <button className={hotkeyCapture ? 'btn btn-primary' : 'btn'} onClick={() => setHotkeyCapture(true)}>
               {hotkeyCapture ? 'Press now…' : 'Capture'}
             </button>
           </div>
@@ -145,7 +151,13 @@ export function SettingsModal({ open, initial, onClose, onSave }: Props): JSX.El
 
         <UpdateCheck />
 
-        <FireshareFields />
+        <FireshareFields
+          url={shareUrl}
+          token={shareToken}
+          hasToken={hasShareToken}
+          onUrl={setShareUrl}
+          onToken={setShareToken}
+        />
 
         <Field label={`Glass intensity — ${glassIntensity.toFixed(2)}`} hint="Scales blur, saturation, and tint on every glass surface.">
           <input
@@ -197,37 +209,12 @@ export function SettingsModal({ open, initial, onClose, onSave }: Props): JSX.El
           </label>
         </Field>
 
+        {error && <div style={{ fontSize: 11, color: 'rgba(255,190,190,0.95)', marginBottom: 10 }}>{error}</div>}
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 8 }}>
-          <button
-            onClick={onClose}
-            style={{
-              padding: '10px 16px',
-              borderRadius: 10,
-              background: 'rgba(255,255,255,0.06)',
-              color: 'rgba(255,255,255,0.75)',
-              fontSize: 12,
-              fontWeight: 500,
-              border: 'none',
-              cursor: 'pointer'
-            }}
-          >
+          <button className="btn" onClick={onClose}>
             Cancel
           </button>
-          <button
-            onClick={submit}
-            disabled={saving}
-            style={{
-              padding: '10px 18px',
-              borderRadius: 10,
-              background: '#fff',
-              color: '#000',
-              fontSize: 12,
-              fontWeight: 600,
-              border: 'none',
-              cursor: 'pointer',
-              opacity: saving ? 0.6 : 1
-            }}
-          >
+          <button className="btn btn-primary" onClick={submit} disabled={saving}>
             {saving ? 'Saving…' : 'Save'}
           </button>
         </div>
@@ -250,6 +237,7 @@ function UpdateCheck(): JSX.Element {
   phaseRef.current = phase;
 
   React.useEffect(() => {
+    void window.electronAPI.appVersion().then(setCurrent);
     const off = window.electronAPI.onUpdateProgress((p) => {
       if (phaseRef.current === 'downloading') setPercent(Math.round(p.progress));
     });
@@ -285,8 +273,8 @@ function UpdateCheck(): JSX.Element {
   };
 
   const bar = (value: number) => (
-    <div style={{ height: 6, borderRadius: 3, background: 'rgba(255,255,255,0.12)', marginTop: 6, overflow: 'hidden' }}>
-      <div style={{ height: '100%', width: `${value}%`, background: 'rgba(255,255,255,0.7)', transition: 'width 150ms linear' }} />
+    <div className="progress-track" style={{ marginTop: 8 }}>
+      <div className="progress-fill" style={{ width: `${value}%` }} />
     </div>
   );
 
@@ -298,7 +286,7 @@ function UpdateCheck(): JSX.Element {
     body = (
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
         <span>Update {version} is ready.</span>
-        <button onClick={() => void window.electronAPI.updateInstall()} style={{ padding: '6px 12px', borderRadius: 8, cursor: 'pointer' }}>
+        <button className="btn btn-primary" onClick={() => void window.electronAPI.updateInstall()}>
           Restart to install
         </button>
       </div>
@@ -308,65 +296,46 @@ function UpdateCheck(): JSX.Element {
 
   return (
     <Field label="Updates" hint="ClipsOverlay checks for new versions when it starts; this checks now.">
-      {body}
-      {phase !== 'checking' && phase !== 'downloading' && phase !== 'ready' && (
-        <button onClick={() => void check()} style={{ padding: '6px 12px', borderRadius: 8, cursor: 'pointer', marginTop: 8 }}>
-          Check for updates
-        </button>
-      )}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, fontSize: 12 }}>
+        <div style={{ flex: 1, minWidth: 0 }}>{body}</div>
+        {phase !== 'checking' && phase !== 'downloading' && phase !== 'ready' && (
+          <button className="btn" onClick={() => void check()}>
+            Check for updates
+          </button>
+        )}
+      </div>
     </Field>
   );
 }
 
-// Saves on its own, so the token never goes through the general settings save.
-function FireshareFields(): JSX.Element {
-  const [url, setUrl] = React.useState('');
-  const [token, setToken] = React.useState('');
-  const [hasToken, setHasToken] = React.useState(false);
-  const [message, setMessage] = React.useState('');
-
-  React.useEffect(() => {
-    void window.electronAPI.fireshareSettingsGet().then((s) => {
-      setUrl(s.url);
-      setHasToken(s.hasToken);
-    });
-  }, []);
-
-  const save = async () => {
-    try {
-      const s = await window.electronAPI.fireshareSettingsSave(url, token.length > 0 ? token : null);
-      setUrl(s.url);
-      setHasToken(s.hasToken);
-      setToken('');
-      setMessage('Saved');
-    } catch (err) {
-      setMessage((err as Error).message);
-    }
-  };
-
+// Part of the settings form: the main Save stores them, so there is no second save button.
+function FireshareFields({
+  url,
+  token,
+  hasToken,
+  onUrl,
+  onToken
+}: {
+  url: string;
+  token: string;
+  hasToken: boolean;
+  onUrl: (v: string) => void;
+  onToken: (v: string) => void;
+}): JSX.Element {
   return (
     <Field
       label="Fireshare"
       hint="Your Fireshare address and an upload token: in Fireshare, open your account and create an upload token. The token is stored encrypted by the OS."
     >
-      <input
-        value={url}
-        onChange={(e) => setUrl(e.target.value)}
-        style={inputStyle()}
-        placeholder="https://clips.umair.cloud"
-      />
-      <input
-        type="password"
-        value={token}
-        onChange={(e) => setToken(e.target.value)}
-        style={{ ...inputStyle(), marginTop: 8 }}
-        placeholder={hasToken ? 'Token saved. Leave blank to keep it.' : 'Upload token'}
-      />
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 8 }}>
-        <button onClick={save} style={{ padding: '6px 12px', borderRadius: 8, cursor: 'pointer' }}>
-          Save Fireshare settings
-        </button>
-        {message && <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.6)' }}>{message}</span>}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <input value={url} onChange={(e) => onUrl(e.target.value)} style={inputStyle()} placeholder="https://clips.umair.cloud" />
+        <input
+          type="password"
+          value={token}
+          onChange={(e) => onToken(e.target.value)}
+          style={inputStyle()}
+          placeholder={hasToken ? 'Token saved. Leave blank to keep it.' : 'Upload token'}
+        />
       </div>
     </Field>
   );
@@ -387,6 +356,8 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
 function inputStyle(): React.CSSProperties {
   return {
     flex: 1,
+    width: '100%',
+    boxSizing: 'border-box',
     padding: '8px 12px',
     background: 'rgba(255,255,255,0.06)',
     border: '1px solid rgba(255,255,255,0.08)',

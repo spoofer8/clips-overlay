@@ -1,5 +1,5 @@
 import React from 'react';
-import { Maximize2, Play } from 'lucide-react';
+import { CloudUpload, Maximize2, Play } from 'lucide-react';
 import { TransportBar } from './TransportBar';
 import { glassStyle } from './Glass';
 import { clipUrl } from '../lib/clipUrl';
@@ -11,6 +11,7 @@ interface Props {
   containerRef?: React.RefObject<HTMLDivElement>;
   clip: VideoFile | null;
   uploadedUrl?: string;
+  audioProgress: number | null; // null when no audio is loading
   onShowUploaded: (url: string) => void;
   probed: ProbedClip | null;
   thumbnails: ThumbnailStrip | null;
@@ -79,6 +80,7 @@ export function PlayerCard(props: Props): JSX.Element {
       )}
 
       {!playing && clip && <CenterPlayBadge onClick={props.onPlay} />}
+      {clip && props.audioProgress !== null && <AudioLoading percent={props.audioProgress} />}
 
       {clip && (
         <>
@@ -92,9 +94,12 @@ export function PlayerCard(props: Props): JSX.Element {
               </span>
             </PillBadge>
             {props.uploadedUrl && (
-              <button className="icon-btn" onClick={() => props.uploadedUrl && props.onShowUploaded(props.uploadedUrl)}>
-                Uploaded to Fireshare
-              </button>
+              <PillBadge tight onClick={() => props.uploadedUrl && props.onShowUploaded(props.uploadedUrl)} title="Uploaded to Fireshare. Click for the link.">
+                <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, fontWeight: 600, color: 'rgba(255,255,255,0.9)' }}>
+                  <CloudUpload size={12} />
+                  Uploaded
+                </span>
+              </PillBadge>
             )}
             {probed && probed.width > 0 && (
               <PillBadge tight>
@@ -217,10 +222,43 @@ function EmptyState(): JSX.Element {
   );
 }
 
-function PillBadge({ children, tight = false }: { children: React.ReactNode; tight?: boolean }): JSX.Element {
+// Shown over the video while a clip's audio tracks are being prepared.
+function AudioLoading({ percent }: { percent: number }): JSX.Element {
+  return (
+    <div style={{ position: 'absolute', left: 14, right: 14, bottom: 118, display: 'flex', justifyContent: 'center', pointerEvents: 'none' }}>
+      <PillBadge>
+        <div role="status" style={{ width: 220 }}>
+          <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.75)', marginBottom: 6, display: 'flex', justifyContent: 'space-between' }}>
+            <span>Loading audio…</span>
+            <span style={{ fontFamily: '"JetBrains Mono", monospace' }}>{percent}%</span>
+          </div>
+          <div className="progress-track">
+            <div className="progress-fill" role="progressbar" aria-valuenow={percent} style={{ width: `${percent}%` }} />
+          </div>
+        </div>
+      </PillBadge>
+    </div>
+  );
+}
+
+function PillBadge({
+  children,
+  tight = false,
+  onClick,
+  title
+}: {
+  children: React.ReactNode;
+  tight?: boolean;
+  onClick?: () => void;
+  title?: string;
+}): JSX.Element {
   return (
     <div
+      onClick={onClick}
+      title={title}
+      role={onClick ? 'button' : undefined}
       style={{
+        cursor: onClick ? 'pointer' : undefined,
         background: 'rgba(0,0,0,0.45)',
         backdropFilter: 'blur(20px)',
         WebkitBackdropFilter: 'blur(20px)',

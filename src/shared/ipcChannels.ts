@@ -38,6 +38,7 @@ export const IPC = {
   openExternal: 'shell:openExternal',
 
   // Updater
+  appVersion: 'app:version',
   updateCheck: 'update:check',
   updateDownload: 'update:download',
   updateInstall: 'update:install',
@@ -46,6 +47,7 @@ export const IPC = {
   eventExportProgress: 'event:exportProgress',
   eventUpdateProgress: 'event:updateProgress',
   eventFireshareProgress: 'event:fireshareProgress',
+  eventAudioProgress: 'event:audioProgress',
   eventUpdateAvailable: 'event:updateAvailable',
   eventConfigChanged: 'event:configChanged',
   eventOpenSettings: 'event:openSettings'
