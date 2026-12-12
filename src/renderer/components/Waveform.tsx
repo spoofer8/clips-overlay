@@ -27,20 +27,23 @@ export function Waveform({ trackIndex, color, height = 22, barCount = 28, active
     rectsRef.current.length = barCount;
   }
 
-  const activeRef = React.useRef(active);
-  activeRef.current = active;
-
   React.useEffect(() => {
     let raf = 0;
     const half = height / 2;
     const usable = half - 1;
+    if (!active) {
+      smoothedRef.current.fill(0);
+      for (const rect of rectsRef.current) {
+        rect?.setAttribute('y', String(half - 0.8));
+        rect?.setAttribute('height', '1.6');
+      }
+      return;
+    }
     const tick = () => {
       audioGraph.getFrequencyBars(trackIndex, dataRef.current);
-      const isActive = activeRef.current;
       for (let i = 0; i < barCount; i++) {
         // Slight perceptual curve so quiet bands don't look completely flat.
-        const raw = (dataRef.current[i] / 255) ** 0.7;
-        const target = isActive ? raw : raw * 0.05;
+        const target = (dataRef.current[i] / 255) ** 0.7;
         const prev = smoothedRef.current[i];
         // Fast attack, slow decay — looks musical instead of jittery.
         const next = target > prev ? prev * 0.35 + target * 0.65 : prev * 0.82 + target * 0.18;
@@ -56,7 +59,7 @@ export function Waveform({ trackIndex, color, height = 22, barCount = 28, active
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [trackIndex, height, barCount]);
+  }, [trackIndex, height, barCount, active]);
 
   // Internal viewBox width — SVG scales to fill its container regardless.
   const SLOT = 6;

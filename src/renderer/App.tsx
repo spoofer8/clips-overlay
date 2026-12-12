@@ -173,62 +173,66 @@ export function App(): JSX.Element {
   }, [masterDb]);
 
   // ────────────────────────────────────────────────────────────
-  // Sync animation: pump video.currentTime → store, drift-correct, peak-meter
-  // ────────────────────────────────────────────────────────────
-  React.useEffect(() => {
-    let raf = 0;
-    const tick = () => {
-      const v = videoRef.current;
-      if (v) {
-        const t = v.currentTime;
-        if (Math.abs(t - useAppStore.getState().player.currentTime) > 1 / 120) {
-          useAppStore.setState({ player: { ...useAppStore.getState().player, currentTime: t } });
-        }
-        if (!v.paused) audioGraph.correctDrift();
-
-        const trackList = useAppStore.getState().tracks;
-        for (const tr of trackList) {
-          audioGraph.setActive(tr.index, inTrackTrim(tr, t));
-          const db = audioGraph.peakDb(tr.index);
-          if (Math.abs(db - tr.peakDb) > 1) useAppStore.getState().setTrackPeakDb(tr.index, db);
-        }
-
-        // Selection-scoped playback: when in/out are set, treat the range as
-        // the playable region. Wrap on hit if looping, otherwise pause.
-        const { inPoint, outPoint, looping, playing } = useAppStore.getState().player;
-        if (playing && inPoint != null && outPoint != null && outPoint > inPoint && t >= outPoint - 0.02) {
-          if (looping) {
-            v.currentTime = inPoint;
-            audioGraph.seek(inPoint);
-          } else {
-            v.pause();
-            v.currentTime = outPoint;
-            audioGraph.seek(outPoint);
-          }
-        }
-      }
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, []);
-
-  // ────────────────────────────────────────────────────────────
-  // Video element listeners
+  // Video events drive paused updates; frame work is only needed during playback.
   // ────────────────────────────────────────────────────────────
   React.useEffect(() => {
     const v = videoRef.current;
     if (!v) return;
+    let raf = 0;
+    const syncTime = () => {
+      const { player } = useAppStore.getState();
+      if (player.currentTime !== v.currentTime) useAppStore.setState({ player: { ...player, currentTime: v.currentTime } });
+    };
+    const syncTrackTrims = () => {
+      for (const tr of useAppStore.getState().tracks) audioGraph.setActive(tr.index, inTrackTrim(tr, v.currentTime));
+    };
+    const tick = () => {
+      raf = 0;
+      if (v.paused || v.ended || document.hidden) return;
+      const { player, tracks, setTrackPeakDb } = useAppStore.getState();
+      const { inPoint, outPoint, looping } = player;
+      if (inPoint != null && outPoint != null && outPoint > inPoint && v.currentTime >= outPoint - 0.02) {
+        if (!looping) v.pause();
+        v.currentTime = looping ? inPoint : outPoint;
+        audioGraph.seek(v.currentTime);
+      }
+      syncTime();
+      syncTrackTrims();
+      if (v.paused) return;
+      audioGraph.correctDrift();
+      for (const tr of tracks) {
+        const db = audioGraph.peakDb(tr.index);
+        if (Number.isFinite(db) && Math.abs(db - tr.peakDb) > 1) setTrackPeakDb(tr.index, db);
+      }
+      raf = requestAnimationFrame(tick);
+    };
     const onPlay = () => {
+      if (document.hidden) {
+        v.pause();
+        return;
+      }
       useAppStore.setState({ player: { ...useAppStore.getState().player, playing: true } });
+      syncTrackTrims();
       void audioGraph.play();
+      if (!raf) raf = requestAnimationFrame(tick);
     };
     const onPause = () => {
-      useAppStore.setState({ player: { ...useAppStore.getState().player, playing: false } });
+      cancelAnimationFrame(raf);
+      raf = 0;
+      const { player, tracks } = useAppStore.getState();
+      useAppStore.setState({
+        player: { ...player, playing: false, currentTime: v.currentTime },
+        tracks: tracks.map((tr) => tr.peakDb === -60 ? tr : { ...tr, peakDb: -60 })
+      });
       audioGraph.pause();
     };
     const onSeeking = () => {
+      syncTime();
       audioGraph.seek(v.currentTime);
+      syncTrackTrims();
+    };
+    const onVisibility = () => {
+      if (document.hidden) v.pause();
     };
     const onLoadedMeta = () => {
       useAppStore.setState({ player: { ...useAppStore.getState().player, duration: v.duration || 0 } });
@@ -241,12 +245,19 @@ export function App(): JSX.Element {
     v.addEventListener('play', onPlay);
     v.addEventListener('pause', onPause);
     v.addEventListener('seeking', onSeeking);
+    v.addEventListener('timeupdate', syncTime);
+    v.addEventListener('ended', onPause);
+    document.addEventListener('visibilitychange', onVisibility);
     v.addEventListener('loadedmetadata', onLoadedMeta);
     v.addEventListener('ratechange', onRateChange);
     return () => {
       v.removeEventListener('play', onPlay);
       v.removeEventListener('pause', onPause);
       v.removeEventListener('seeking', onSeeking);
+      v.removeEventListener('timeupdate', syncTime);
+      v.removeEventListener('ended', onPause);
+      document.removeEventListener('visibilitychange', onVisibility);
+      cancelAnimationFrame(raf);
       v.removeEventListener('loadedmetadata', onLoadedMeta);
       v.removeEventListener('ratechange', onRateChange);
     };
@@ -550,6 +561,7 @@ export function App(): JSX.Element {
           intensity={intensity}
           tracks={tracks}
           view={mixerView}
+          playing={player.playing}
           masterDb={masterDb}
           progress={progressFraction}
           onSetView={store.setMixerView}

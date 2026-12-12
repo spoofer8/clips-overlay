@@ -45,8 +45,7 @@ export function createOverlayWindow(opts: WindowOptions): BrowserWindow {
       contextIsolation: true,
       sandbox: false,
       preload: path.join(__dirname, 'preload.js'),
-      webSecurity: true,
-      backgroundThrottling: false
+      webSecurity: true
     }
   });
 

@@ -8,6 +8,7 @@ interface Props {
   intensity: number;
   tracks: UiTrack[];
   view: 'wave' | 'meter';
+  playing: boolean;
   masterDb: number;
   progress: number; // 0..1
   onSetView: (v: 'wave' | 'meter') => void;
@@ -18,7 +19,7 @@ interface Props {
 }
 
 export function MixerCard(props: Props): JSX.Element {
-  const { intensity, tracks, view, masterDb, progress, onSetView, onSetLevel, onToggleMute, onToggleSolo, onRenameTrack } = props;
+  const { intensity, tracks, view, playing, masterDb, progress, onSetView, onSetLevel, onToggleMute, onToggleSolo, onRenameTrack } = props;
   const anySolo = tracks.some((t) => t.solo);
 
   return (
@@ -60,6 +61,7 @@ export function MixerCard(props: Props): JSX.Element {
               key={t.index}
               track={t}
               view={view}
+              playing={playing}
               progress={progress}
               bypassed={t.muted || (anySolo && !t.solo)}
               onSetLevel={onSetLevel}
@@ -92,6 +94,7 @@ export function MixerCard(props: Props): JSX.Element {
 interface TrackProps {
   track: UiTrack;
   view: 'wave' | 'meter';
+  playing: boolean;
   progress: number;
   bypassed: boolean;
   onSetLevel: (i: number, lvl: number) => void;
@@ -100,7 +103,7 @@ interface TrackProps {
   onRename: (i: number, name: string) => void;
 }
 
-function TrackStrip({ track, view, bypassed, onSetLevel, onToggleMute, onToggleSolo, onRename }: TrackProps): JSX.Element {
+function TrackStrip({ track, view, playing, bypassed, onSetLevel, onToggleMute, onToggleSolo, onRename }: TrackProps): JSX.Element {
   const sliderRef = React.useRef<HTMLDivElement | null>(null);
   const dragging = React.useRef(false);
   const [editingName, setEditingName] = React.useState(false);
@@ -254,7 +257,7 @@ function TrackStrip({ track, view, bypassed, onSetLevel, onToggleMute, onToggleS
 
       <div style={{ margin: '8px 0 6px' }}>
         {view === 'wave' ? (
-          <Waveform trackIndex={track.index} color={track.color} height={22} active={!bypassed} />
+          <Waveform trackIndex={track.index} color={track.color} height={22} active={playing && !bypassed} />
         ) : (
           <PeakMeter peakDb={track.peakDb} color={track.color} />
         )}
