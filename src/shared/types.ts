@@ -97,6 +97,7 @@ export interface UpdateProgress {
 
 export interface ClipMetaPersistent {
   clipId: string;
+  fireshareUrl?: string;
   tags: string[];
   game?: string;
   favorite: boolean;

@@ -111,9 +111,16 @@ export function registerIpc(deps: Deps): void {
   ipcMain.handle(IPC.fireshareSettingsSave, (_e, url: string, token: string | null) =>
     saveSettings(String(url), token === null ? null : String(token))
   );
-  ipcMain.handle(IPC.fireshareUpload, (e, opts: ExportOptions) =>
-    uploadClip(opts, (p) => e.sender.send(IPC.eventFireshareProgress, p))
-  );
+  ipcMain.handle(IPC.fireshareUpload, async (e, clipId: string, opts: ExportOptions) => {
+    if (!scanner.scan().some((clip) => clip.id === clipId && clip.path === opts?.clipPath)) {
+      return { ok: false, error: 'Select a clip from the library before uploading.' };
+    }
+    const result = await uploadClip(opts, (p) => {
+      if (!e.sender.isDestroyed()) e.sender.send(IPC.eventFireshareProgress, p);
+    });
+    if (result.ok) db.saveFireshareLink(clipId, result.url);
+    return result;
+  });
   ipcMain.handle(IPC.openExternal, (_e, url: string) => {
     if (typeof url === 'string' && /^https:\/\//.test(url)) void shell.openExternal(url);
   });

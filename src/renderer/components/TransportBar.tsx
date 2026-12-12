@@ -149,7 +149,17 @@ export function TransportBar(props: Props): JSX.Element {
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
         <div
           ref={trackRef}
+          onContextMenu={(e) => e.preventDefault()}
+          onMouseDownCapture={(e) => {
+            if (e.button !== 2) return;
+            e.preventDefault();
+            e.stopPropagation();
+            anchorRef.current = null;
+            setDrag(null);
+            onClearMarks();
+          }}
           onMouseDown={(e) => {
+            if (e.button !== 0) return;
             // Press on the empty timeline: a click scrubs, a drag selects (see onMove).
             // Drag-handle mousedowns stop propagation, so they don't reach here.
             const t = timeFromEvent(e);

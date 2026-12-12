@@ -17,6 +17,8 @@ interface Props {
   inSeconds: number;
   outSeconds: number;
   tracks: UiTrack[];
+  editsReady: boolean;
+  loadFailed: boolean;
   onClose: () => void;
   onExport: (opts: ExportOptions) => Promise<ExportResult>;
   onUpload: (opts: ExportOptions) => Promise<FireshareUploadResult>;
@@ -35,6 +37,8 @@ export function ExportModal({
   inSeconds,
   outSeconds,
   tracks,
+  editsReady,
+  loadFailed,
   onClose,
   onExport,
   onUpload,
@@ -58,7 +62,7 @@ export function ExportModal({
   }, [open]);
   const [exportDir, setExportDir] = React.useState('');
   const [mode, setMode] = React.useState<Mode>('video');
-  const [codec, setCodec] = React.useState<'copy' | 'h264' | 'h265'>('h264');
+  const [codec, setCodec] = React.useState<'copy' | 'h264' | 'h265'>('copy');
   const [crf, setCrf] = React.useState(18);
   const [audioCodec, setAudioCodec] = React.useState<AudioCodec>('mp3');
   const [audioTracks, setAudioTracks] = React.useState<number[]>([]);
@@ -109,6 +113,7 @@ export function ExportModal({
     }));
 
   const uploadClip = async () => {
+    if (!editsReady || uploading || running) return;
     setUploading(true);
     setUploadResult(null);
     setShareProgress(null);
@@ -121,13 +126,15 @@ export function ExportModal({
       videoCodec: codec,
       crf,
       trackGains: mixForExport()
-    });
+    }).catch((): FireshareUploadResult => ({ ok: false, error: 'Could not complete the upload.' }));
+    if (!result.ok) setShareProgress({ stage: 'error', percent: 0, message: result.error });
     setUploading(false);
     setUploadResult(result);
     setLinkDialogOpen(result.ok);
   };
 
   const submit = async () => {
+    if (!editsReady || uploading || running) return;
     if (!exportDir) {
       await pickDirectory();
       return;
@@ -378,7 +385,7 @@ export function ExportModal({
                       [
                         { id: 'h264', label: 'H.264 CRF', desc: 'Most compatible' },
                         { id: 'h265', label: 'H.265 CRF', desc: 'Smaller file' },
-                        { id: 'copy', label: 'Stream copy', desc: 'No re-encode (fast)' }
+                        { id: 'copy', label: 'Fast when safe', desc: 'Copy compatible full clips; otherwise use H.264' }
                       ] as const
                     ).map((c) => {
                       const active = codec === c.id;
@@ -441,7 +448,7 @@ export function ExportModal({
               <button
                 onClick={submit}
                 disabled={
-                  running ||
+                  running || uploading || !editsReady ||
                   trim <= 0 ||
                   (audioOnly && (tracks.length === 0 || audioTracks.length === 0))
                 }
@@ -456,7 +463,7 @@ export function ExportModal({
               {!audioOnly && (
                 <button
                   onClick={uploadClip}
-                  disabled={running || uploading || trim <= 0}
+                  disabled={running || uploading || !editsReady || trim <= 0}
                   title="Muted tracks are left out. Uploads to your Fireshare server."
                   style={primaryBtn(uploading)}
                 >
@@ -464,6 +471,7 @@ export function ExportModal({
                 </button>
               )}
             </div>
+            {!editsReady && <p role="status">{loadFailed ? 'Could not load the clip’s audio edits. Reselect the clip to retry.' : 'Loading clip edits…'}</p>}
             <UploadProgress progress={shareProgress} />
           </>
         )}

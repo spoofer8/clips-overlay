@@ -63,8 +63,15 @@ export class ClipDb {
   }
 
   public save(meta: ClipMetaPersistent): void {
-    this.cache.clips[meta.clipId] = meta;
+    const { fireshareUrl } = this.get(meta.clipId) ?? {};
+    this.cache.clips[meta.clipId] = { ...meta, fireshareUrl };
     this.scheduleFlush();
+  }
+
+  public saveFireshareLink(clipId: string, fireshareUrl: string): void {
+    const meta = this.get(clipId) ?? { clipId, tags: [], favorite: false, lastPosition: 0, trackLevels: [] };
+    this.cache.clips[clipId] = { ...meta, fireshareUrl };
+    this.close();
   }
 
   public close(): void {

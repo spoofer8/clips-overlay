@@ -10,6 +10,8 @@ interface Props {
   videoRef: React.RefObject<HTMLVideoElement>;
   containerRef?: React.RefObject<HTMLDivElement>;
   clip: VideoFile | null;
+  uploadedUrl?: string;
+  onShowUploaded: (url: string) => void;
   probed: ProbedClip | null;
   thumbnails: ThumbnailStrip | null;
   playing: boolean;
@@ -89,6 +91,11 @@ export function PlayerCard(props: Props): JSX.Element {
                 · {clip.game ?? 'Unknown'}
               </span>
             </PillBadge>
+            {props.uploadedUrl && (
+              <button className="icon-btn" onClick={() => props.uploadedUrl && props.onShowUploaded(props.uploadedUrl)}>
+                Uploaded to Fireshare
+              </button>
+            )}
             {probed && probed.width > 0 && (
               <PillBadge tight>
                 <span style={{ fontSize: 10, color: 'rgba(255,255,255,0.75)', fontFamily: '"JetBrains Mono", monospace', letterSpacing: '0.05em' }}>

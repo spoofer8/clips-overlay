@@ -52,8 +52,8 @@ const api = {
   fireshareSettingsGet: (): Promise<FireshareSettings> => ipcRenderer.invoke(IPC.fireshareSettingsGet),
   fireshareSettingsSave: (url: string, token: string | null): Promise<FireshareSettings> =>
     ipcRenderer.invoke(IPC.fireshareSettingsSave, url, token),
-  fireshareUpload: (opts: ExportOptions): Promise<FireshareUploadResult> =>
-    ipcRenderer.invoke(IPC.fireshareUpload, opts),
+  fireshareUpload: (clipId: string, opts: ExportOptions): Promise<FireshareUploadResult> =>
+    ipcRenderer.invoke(IPC.fireshareUpload, clipId, opts),
   openExternal: (url: string): Promise<void> => ipcRenderer.invoke(IPC.openExternal, url),
 
   updateCheck: (): Promise<UpdateInfo> => ipcRenderer.invoke(IPC.updateCheck),

@@ -6,6 +6,7 @@ import { PlayerCard } from './components/PlayerCard';
 import { MixerCard } from './components/MixerCard';
 import { SettingsModal } from './components/SettingsModal';
 import { ExportModal } from './components/ExportModal';
+import { ShareLinkDialog } from './components/UploadStatus';
 import { UpdateModal } from './components/UpdateModal';
 import { useAppStore } from './store/appStore';
 import { audioGraph } from './audio/audioGraph';
@@ -41,6 +42,10 @@ export function App(): JSX.Element {
     updateInfo
   } = store;
 
+  const [readyClip, setReadyClip] = React.useState<string | null>(null);
+  const [loadFailed, setLoadFailed] = React.useState<string | null>(null);
+  const [uploadedLinks, setUploadedLinks] = React.useState<Record<string, string>>({});
+  const [shareLink, setShareLink] = React.useState<string | null>(null);
   const [exportProgress, setExportProgress] = React.useState<ExportProgress | null>(null);
   const [updateProgress, setUpdateProgress] = React.useState<UpdateProgress | null>(null);
   const [updateDownloaded, setUpdateDownloaded] = React.useState(false);
@@ -91,25 +96,39 @@ export function App(): JSX.Element {
     [clips, selectedClipId]
   );
 
+  const editsReady = selectedClip !== null && readyClip === selectedClip.id;
+
   React.useEffect(() => {
+    setReadyClip(null);
+    setLoadFailed(null);
     // Stop the previous clip's audio now, not when this clip's tracks are ready.
     audioGraph.unload();
     if (!selectedClip) return;
     let cancelled = false;
 
+    void window.electronAPI.ffmpegThumbnails(selectedClip.path, 24).then((thumbs) => {
+      if (!cancelled) store.setThumbnails(thumbs);
+    }).catch(() => {});
+    const metadata = window.electronAPI.clipMetaGet(selectedClip.id).then((meta) => {
+      if (!cancelled && meta?.fireshareUrl) {
+        const url = meta.fireshareUrl;
+        setUploadedLinks((links) => links[selectedClip.id] ? links : { ...links, [selectedClip.id]: url });
+      }
+      return meta;
+    });
     void (async () => {
       try {
-        const [probeRes, thumbsRes, extractedRes, persisted] = await Promise.all([
+        const [probeRes, extractedRes, persisted] = await Promise.all([
           window.electronAPI.ffmpegProbe(selectedClip.path),
-          window.electronAPI.ffmpegThumbnails(selectedClip.path, 24).catch(() => null),
-          window.electronAPI.ffmpegExtractTracks(selectedClip.path).catch(() => []),
-          window.electronAPI.clipMetaGet(selectedClip.id).catch(() => null)
+          window.electronAPI.ffmpegExtractTracks(selectedClip.path),
+          metadata
         ]);
         if (cancelled) return;
         store.setProbed(probeRes);
-        store.setThumbnails(thumbsRes);
+        if (probeRes.audioStreams.length !== extractedRes.length) throw new Error('Incomplete audio tracks');
         store.setExtracted(extractedRes);
         store.hydrateTracksFromExtracted(extractedRes, persisted);
+        setReadyClip(selectedClip.id);
 
         if (videoRef.current) audioGraph.attachVideo(videoRef.current);
         await audioGraph.loadTracks(extractedRes);
@@ -121,6 +140,7 @@ export function App(): JSX.Element {
           audioGraph.seek(persisted.lastPosition);
         }
       } catch (err) {
+        if (!cancelled) setLoadFailed(selectedClip.id);
         console.error('[clip-load] failed:', err);
       }
     })();
@@ -230,7 +250,7 @@ export function App(): JSX.Element {
   // Persist metadata (mix levels, in/out, last position) on changes (debounced)
   // ────────────────────────────────────────────────────────────
   React.useEffect(() => {
-    if (!selectedClip) return;
+    if (!selectedClip || !editsReady) return;
     const id = window.setTimeout(() => {
       void window.electronAPI.clipMetaSave({
         clipId: selectedClip.id,
@@ -251,7 +271,7 @@ export function App(): JSX.Element {
       });
     }, 500);
     return () => window.clearTimeout(id);
-  }, [selectedClip, player.inPoint, player.outPoint, tracks, player.currentTime]);
+  }, [selectedClip, editsReady, player.inPoint, player.outPoint, tracks, player.currentTime]);
 
   // ────────────────────────────────────────────────────────────
   // Player actions
@@ -489,6 +509,8 @@ export function App(): JSX.Element {
             videoRef={videoRef}
             containerRef={playerContainerRef}
             clip={selectedClip}
+            uploadedUrl={selectedClip ? uploadedLinks[selectedClip.id] : undefined}
+            onShowUploaded={setShareLink}
             probed={probed}
             thumbnails={thumbnails}
             playing={player.playing}
@@ -544,17 +566,27 @@ export function App(): JSX.Element {
         inSeconds={player.inPoint ?? 0}
         outSeconds={player.outPoint ?? player.duration}
         tracks={tracks}
+        editsReady={editsReady}
+        loadFailed={loadFailed !== null && loadFailed === selectedClip?.id}
         onClose={() => {
           store.setExportOpen(false);
           setExportProgress(null);
         }}
         onExport={onExport}
-        onUpload={(opts) => window.electronAPI.fireshareUpload(opts)}
+        onUpload={async (opts) => {
+          if (!selectedClip || !editsReady) return { ok: false, error: 'The clip’s edits have not loaded.' };
+          const clipId = selectedClip.id;
+          const result = await window.electronAPI.fireshareUpload(clipId, opts);
+          if (result.ok) setUploadedLinks((links) => ({ ...links, [clipId]: result.url }));
+          return result;
+        }}
         onOpenLink={(url) => void window.electronAPI.openExternal(url)}
         onPickDirectory={(defaultPath) => window.electronAPI.dialogPickDirectory(defaultPath)}
         onRevealInFinder={(p) => window.electronAPI.libraryRevealInFinder(p)}
         progress={exportProgress}
       />
+
+      {shareLink && <ShareLinkDialog url={shareLink} onOpen={(url) => void window.electronAPI.openExternal(url)} onClose={() => setShareLink(null)} />}
 
       <UpdateModal
         open={updateOpen}

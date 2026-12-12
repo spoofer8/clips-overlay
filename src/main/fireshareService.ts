@@ -83,14 +83,18 @@ async function fireshareVideoId(file: string): Promise<string> {
   }
 }
 
-async function existsOnServer(base: string, token: string, id: string): Promise<boolean> {
+async function indexedLink(base: string, token: string, id: string): Promise<string | null> {
   const resp = await fetch(`${base}/api/upload/token/exists?video_id=${id}`, {
     headers: { Authorization: `Bearer ${token}` },
+    redirect: 'error',
     signal: AbortSignal.timeout(15_000)
   });
+  if (resp.status === 401) throw new Error('Fireshare rejected your upload token. Check it in Settings.');
   if (!resp.ok) throw new Error(`Fireshare answered ${resp.status} when checking for the clip`);
-  const body = (await resp.json()) as { exists?: boolean };
-  return body.exists === true;
+  const body = (await resp.json()) as { exists?: boolean; url?: string };
+  if (body.exists !== true) return null;
+  const link = body.url === `/w/${id}` ? body.url : `/watch/${id}`;
+  return new URL(link, base).href;
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -119,6 +123,7 @@ function postFile(
       `${base}/api/upload/token`,
       {
         method: 'POST',
+        signal: AbortSignal.timeout(60 * 60 * 1000),
         headers: {
           Authorization: `Bearer ${token}`,
           'Content-Type': `multipart/form-data; boundary=${boundary}`,
@@ -127,16 +132,18 @@ function postFile(
       },
       (res) => {
         res.resume();
+        res.on('error', reject);
         res.on('end', () => resolve(res.statusCode ?? 0));
       }
     );
-    req.setTimeout(60 * 60 * 1000, () => req.destroy(new Error('The upload timed out')));
+    req.setTimeout(30_000, () => req.destroy(new Error('The upload connection timed out')));
     req.on('error', reject);
 
+    const stream = fs.createReadStream(file);
+    req.once('close', () => stream.destroy());
     let sent = head.length;
     req.write(head);
     onBytes(sent, total);
-    const stream = fs.createReadStream(file);
     stream.on('data', (chunk) => {
       sent += chunk.length;
       onBytes(sent, total);
@@ -166,7 +173,7 @@ export async function uploadClip(opts: ExportOptions, report: ProgressReporter):
     return fail(report, (err as Error).message);
   }
 
-  const tmp = path.join(os.tmpdir(), `clips-overlay-${Date.now()}.mp4`);
+  const tmp = path.join(os.tmpdir(), `clips-overlay-${crypto.randomUUID()}.mp4`);
   let lastReport = 0;
   const throttled = (p: FireshareProgress, force = false) => {
     const now = Date.now();
@@ -178,8 +185,8 @@ export async function uploadClip(opts: ExportOptions, report: ProgressReporter):
     report({ stage: 'exporting', percent: 0 });
     await exportRange({ ...opts, outputPath: tmp }, (p) => throttled({ stage: 'exporting', percent: Math.round(p.progress) }, p.progress >= 100));
     const id = await fireshareVideoId(tmp);
-    const link = `${url}/watch/${id}`;
-    if (await existsOnServer(url, token, id)) return done(report, link);
+    const existing = await indexedLink(url, token, id);
+    if (existing) return done(report, existing);
 
     const title = path.parse(opts.clipPath).name;
     const size = fs.statSync(tmp).size;
@@ -191,21 +198,23 @@ export async function uploadClip(opts: ExportOptions, report: ProgressReporter):
         percent: Math.min(100, Math.round((sent / bodyTotal) * 100)),
         sentBytes: sent,
         totalBytes: bodyTotal
-      });
+      }, sent === total);
     });
     if (status !== 201 && status !== 409) return fail(report, `Upload failed (Fireshare answered ${status})`);
 
     // The scan runs in the background; wait for the video to appear before showing the link.
     report({ stage: 'processing', percent: 100 });
-    for (let i = 0; i < 60; i++) {
-      if (await existsOnServer(url, token, id)) return done(report, link);
-      await sleep(2000);
+    const deadline = Date.now() + 120_000;
+    for (let delay = 250; Date.now() < deadline; delay = Math.min(delay * 2, 2000)) {
+      const link = await indexedLink(url, token, id);
+      if (link) return done(report, link);
+      await sleep(delay);
     }
     return fail(report, 'Uploaded, but Fireshare has not indexed the clip yet. Try the link again in a minute.');
   } catch (err) {
     return fail(report, (err as Error).message);
   } finally {
-    fs.rmSync(tmp, { force: true });
+    await fs.promises.rm(tmp, { force: true }).catch(() => {});
   }
 }
 

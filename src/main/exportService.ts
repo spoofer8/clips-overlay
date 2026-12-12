@@ -1,5 +1,7 @@
 import ffmpeg from 'fluent-ffmpeg';
 import * as fs from 'node:fs';
+import { execFile } from 'node:child_process';
+import ffprobeStatic from 'ffprobe-static';
 import type { ExportOptions, ExportProgress } from '../shared/types';
 
 export type ProgressCallback = (p: ExportProgress) => void;
@@ -25,7 +27,42 @@ export async function exportRange(opts: ExportOptions, onProgress?: ProgressCall
   if (opts.audioOnly) {
     return exportAudioTracks(opts, trim, onProgress);
   }
-  return [await exportVideo(opts, trim, onProgress)];
+  const copy = opts.videoCodec === 'copy' && await canCopyVideo(opts);
+  return [await exportVideo(opts, trim, copy, onProgress)];
+}
+
+// shortcut: only copy whole, zero-based browser-compatible MP4s; trimmed copy needs packet-level boundary checks.
+function canCopyVideo(opts: ExportOptions): Promise<boolean> {
+  if (opts.inSeconds !== 0 || !/\.mp4$/i.test(opts.clipPath)) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    ffmpeg.ffprobe(opts.clipPath, (err, data) => {
+      if (err) return resolve(false);
+      const video = data.streams.find((stream) => stream.codec_type === 'video');
+      const duration = Number(data.format.duration);
+      if (!video || !data.format.format_name?.split(',').includes('mp4') ||
+        video.codec_name !== 'h264' || video.codec_tag_string !== 'avc1' || video.pix_fmt !== 'yuv420p' ||
+        !['Constrained Baseline', 'Baseline', 'Main', 'High'].includes(String(video.profile)) ||
+        !(Number(video.level) > 0 && Number(video.level) <= 52) ||
+        !(duration > 0 && Math.abs(duration - opts.outSeconds) < 0.000001) ||
+        !data.streams.filter((stream) => stream.codec_type === 'video' || stream.codec_type === 'audio')
+          .every((stream) => stream.start_time != null && Number(stream.start_time) === 0)) return resolve(false);
+      if (video.field_order === 'progressive') return resolve(true);
+      if (video.field_order !== 'unknown') return resolve(false);
+      // shortcut: bundled ffprobe often reports unknown for AVC; sample initial frames, not the entire clip.
+      const bin = (process.env.FFPROBE_PATH || ffprobeStatic.path).replace('app.asar/', 'app.asar.unpacked/').replace('app.asar\\', 'app.asar.unpacked\\');
+      execFile(bin, ['-v', 'error', '-select_streams', 'v:0', '-read_intervals', '%+#24',
+        '-show_frames', '-show_entries', 'frame=interlaced_frame', '-of', 'json', opts.clipPath],
+      { timeout: 5000, windowsHide: true }, (error, stdout) => {
+        if (error) return resolve(false);
+        try {
+          const { frames } = JSON.parse(stdout);
+          resolve(Array.isArray(frames) && frames.length > 0 && frames.every((frame) => frame.interlaced_frame === 0));
+        } catch {
+          resolve(false);
+        }
+      });
+    });
+  });
 }
 
 type TrackGain = ExportOptions['trackGains'][number];
@@ -78,12 +115,11 @@ function mixTracks(
 }
 
 // ─── Video + amix audio (single output) ───────────────────────────────────
-function exportVideo(opts: ExportOptions, trim: number, onProgress?: ProgressCallback): Promise<string> {
+function exportVideo(opts: ExportOptions, trim: number, copy: boolean, onProgress?: ProgressCallback): Promise<string> {
   return new Promise((resolve, reject) => {
     safeUnlink(opts.outputPath);
-    const command = ffmpeg(opts.clipPath)
-      .inputOptions(['-ss', String(opts.inSeconds)])
-      .outputOptions(['-t', String(trim)]);
+    const command = ffmpeg(opts.clipPath).outputOptions(['-t', String(trim)]);
+    if (!copy) command.inputOptions(['-ss', String(opts.inSeconds)]);
 
     const enabled = opts.trackGains.filter((t) => !t.muted && t.gain > 0.0001);
     if (mixTracks(command, enabled, opts.inSeconds, opts.outSeconds, false)) {
@@ -92,7 +128,7 @@ function exportVideo(opts: ExportOptions, trim: number, onProgress?: ProgressCal
       command.outputOptions(['-an']);
     }
 
-    if (opts.videoCodec === 'copy') {
+    if (copy) {
       command.outputOptions(['-c:v', 'copy']);
     } else if (opts.videoCodec === 'h265') {
       command.outputOptions(['-c:v', 'libx265', '-crf', String(opts.crf), '-preset', 'medium']);
